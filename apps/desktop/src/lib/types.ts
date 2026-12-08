@@ -98,3 +98,30 @@ export type Action = "archive" | "unarchive" | "star" | "unstar" | "trash" | "un
 export type ThreadRef = { account: string; id: string };
 
 export type SyncProgress = { accountId: string; done: number; total: number };
+
+export type StagedFile = { id: string; filename: string; mime: string; size: number };
+
+export type ComposeMode = "new" | "reply" | "replyAll" | "forward";
+
+/** The composer's state; mirrors `compose::Draft` in Rust. */
+export type Draft = {
+  account: string;
+  to: Addr[];
+  cc: Addr[];
+  bcc: Addr[];
+  subject: string;
+  html: string;
+  text: string;
+  quoteHtml: string | null;
+  quoteText: string | null;
+  threadId: string | null;
+  inReplyTo: string | null;
+  references: string | null;
+  draftId: string | null;
+  attachments: StagedFile[];
+  mode: ComposeMode;
+};
+
+export type Queued = { id: string; sendAt: number; summary: string };
+export type OutboxSent = { id: string; summary: string; late: boolean; sendAt: number };
+export type OutboxFailed = { id: string; summary: string; error: string; draft: string | null };

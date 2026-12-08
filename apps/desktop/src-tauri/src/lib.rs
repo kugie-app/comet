@@ -1,4 +1,5 @@
 mod accounts;
+mod compose;
 mod error;
 mod mail;
 mod reader;
@@ -28,6 +29,11 @@ pub fn run() {
             let sync = Arc::new(sync::Syncer::new(state.clone(), emit));
             app.manage(state);
             app.manage(sync.clone());
+            app.manage(Arc::new(compose::Staging::default()));
+            let outbox = Arc::new(compose::Outbox::new(sync.clone()));
+            app.manage(outbox.clone());
+            // The outbox sends due mail now, so anything due while Comet was closed goes at launch.
+            tauri::async_runtime::spawn(outbox.run());
             // Background sync: once at launch, then every 60 seconds. The UI also asks on focus.
             tauri::async_runtime::spawn(async move {
                 loop {
@@ -55,6 +61,17 @@ pub fn run() {
             reader::attachment_open,
             reader::images_allow_sender,
             reader::images_allowed,
+            compose::contacts_search,
+            compose::compose_attach,
+            compose::compose_attach_path,
+            compose::compose_detach,
+            compose::draft_save,
+            compose::draft_discard,
+            compose::send_queue,
+            compose::send_cancel,
+            compose::outbox_list,
+            compose::setting_get,
+            compose::setting_set,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

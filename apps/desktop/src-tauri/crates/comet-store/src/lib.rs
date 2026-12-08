@@ -179,6 +179,9 @@ pub struct OutboxItem {
     pub summary: String,
     pub state: String,
     pub error: Option<String>,
+    /// The composer's state as JSON, so Undo can reopen it.
+    #[serde(default)]
+    pub draft: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,6 +219,7 @@ fn migrations() -> Migrations<'static> {
         M::up(include_str!("migration_2.sql")),
         M::up("ALTER TABLE threads ADD COLUMN ai_pending INTEGER NOT NULL DEFAULT 0;"),
         M::up("ALTER TABLE threads ADD COLUMN unsubscribe_id TEXT;"),
+        M::up("ALTER TABLE outbox ADD COLUMN draft_json TEXT;"),
     ])
 }
 
@@ -814,16 +818,16 @@ impl Store {
 
     pub fn add_outbox(&self, o: &OutboxItem) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO outbox (id, account_id, send_at, raw, thread_id, draft_id, summary, state, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![o.id, o.account_id, o.send_at, o.raw, o.thread_id, o.draft_id, o.summary, o.state, now_ms()],
+            "INSERT INTO outbox (id, account_id, send_at, raw, thread_id, draft_id, summary, state, created_at, draft_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![o.id, o.account_id, o.send_at, o.raw, o.thread_id, o.draft_id, o.summary, o.state, now_ms(), o.draft],
         )?;
         Ok(())
     }
 
     fn outbox_where(&self, filter: &str, arg: i64) -> Result<Vec<OutboxItem>> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT id, account_id, send_at, raw, thread_id, draft_id, summary, state, error FROM outbox
+            "SELECT id, account_id, send_at, raw, thread_id, draft_id, summary, state, error, draft_json FROM outbox
              WHERE {filter} ORDER BY send_at"
         ))?;
         let rows = stmt.query_map([arg], |r| {
@@ -837,6 +841,7 @@ impl Store {
                 summary: r.get(6)?,
                 state: r.get(7)?,
                 error: r.get(8)?,
+                draft: r.get(9)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -848,6 +853,72 @@ impl Store {
 
     pub fn scheduled_outbox(&self) -> Result<Vec<OutboxItem>> {
         self.outbox_where("state = 'scheduled' AND ?1 = ?1", 0)
+    }
+
+    pub fn outbox_item(&self, id: &str) -> Result<Option<OutboxItem>> {
+        Ok(self.outbox_where_id(id)?.into_iter().next())
+    }
+
+    fn outbox_where_id(&self, id: &str) -> Result<Vec<OutboxItem>> {
+        let rowid: Option<i64> =
+            self.conn.query_row("SELECT rowid FROM outbox WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+        match rowid {
+            Some(r) => self.outbox_where("rowid = ?1", r),
+            None => Ok(vec![]),
+        }
+    }
+
+    /// Takes a scheduled item for sending. False when it was canceled or taken already.
+    pub fn claim_outbox(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.execute("UPDATE outbox SET state = 'sending' WHERE id = ?1 AND state = 'scheduled'", [id])? == 1)
+    }
+
+    /// Cancels an item that has not started sending. False when it is too late.
+    pub fn cancel_outbox(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.execute("UPDATE outbox SET state = 'canceled' WHERE id = ?1 AND state = 'scheduled'", [id])? == 1)
+    }
+
+    pub fn reschedule_outbox(&self, id: &str, send_at: i64, error: Option<&str>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE outbox SET state = 'scheduled', send_at = ?2, error = ?3 WHERE id = ?1",
+            params![id, send_at, error],
+        )?;
+        Ok(())
+    }
+
+    /// The display name the account sends with, from its own sent mail.
+    pub fn own_name(&self, account: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT from_name FROM messages WHERE account_id = ?1 AND is_sent = 1 AND lower(from_email) = lower(?1)
+                   AND from_name != '' ORDER BY internal_date DESC LIMIT 1",
+                [account],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    // ---- contacts -----------------------------------------------------------------------------
+
+    /// People to suggest as recipients: anyone who wrote to you or whom you wrote to, people you
+    /// wrote to first, then the most recent.
+    pub fn contacts(&self, query: &str, limit: usize) -> Result<Vec<Addr>> {
+        let like = format!("%{}%", query.trim().to_lowercase().replace(['%', '_'], ""));
+        let mut stmt = self.conn.prepare(
+            "WITH people AS (
+               SELECT lower(from_email) AS email, from_name AS name, internal_date AS d, 0 AS sent
+                 FROM messages WHERE from_email != '' AND is_sent = 0
+               UNION ALL
+               SELECT lower(json_extract(j.value, '$.email')), coalesce(json_extract(j.value, '$.name'), ''), m.internal_date, 1
+                 FROM messages m, json_each(m.to_json) j WHERE m.is_sent = 1
+             )
+             SELECT email, name, MAX(d), SUM(sent) AS s FROM people
+             WHERE (email LIKE ?1 OR lower(name) LIKE ?1) AND email NOT IN (SELECT id FROM accounts)
+             GROUP BY email ORDER BY s > 0 DESC, MAX(d) DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![like, limit as i64], |r| Ok(Addr { email: r.get(0)?, name: r.get(1)? }))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn set_outbox_state(&self, id: &str, state: &str, error: Option<&str>) -> Result<()> {

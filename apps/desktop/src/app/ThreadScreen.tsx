@@ -1,11 +1,14 @@
 import { toast } from "@comet/ui";
 import { useEffect, useState } from "react";
-import { call, listen } from "../lib/ipc";
+import { call, inTauri, listen } from "../lib/ipc";
 import type { ThreadDetail, ThreadRef } from "../lib/types";
 import { errorMessage } from "../lib/types";
 import { act } from "./actions";
 import { useKeys } from "./keys";
+import { InlineReply } from "./compose/Composer";
+import { replyDraft } from "./compose/draft";
 import { ThreadView } from "./ThreadView";
+import type { Account, Draft } from "../lib/types";
 
 function useThread(ref: ThreadRef) {
   const [detail, setDetail] = useState<ThreadDetail | null>(null);
@@ -38,7 +41,8 @@ export function ThreadScreen({
   accountName,
   onNavigate,
   onBack,
-  onReply,
+  accounts,
+  onCompose,
 }: {
   threadRef: ThreadRef;
   list: ThreadRef[];
@@ -46,10 +50,25 @@ export function ThreadScreen({
   accountName: (id: string) => string;
   onNavigate: (ref: ThreadRef) => void;
   onBack: () => void;
-  onReply: (mode: "reply" | "replyAll" | "forward") => void;
+  accounts: Account[];
+  /** Opens the composer dialog (forward, or a reply Undo send brought back). */
+  onCompose: (d: Draft) => void;
 }) {
   const { detail, gone } = useThread(threadRef);
   const [loadImages, setLoadImages] = useState(false);
+  const [reply, setReply] = useState<Draft | null>(null);
+  useEffect(() => setReply(null), [threadRef.account, threadRef.id]);
+  const onReply = (mode: "reply" | "replyAll" | "forward") => {
+    if (!detail || detail.messages.length === 0) return;
+    const d = replyDraft(detail, mode);
+    if (mode === "forward") onCompose(d);
+    else setReply(d);
+  };
+  // Fixture mode only: `?reply=all` opens the inline reply, for screenshots.
+  useEffect(() => {
+    if (!inTauri && detail && new URLSearchParams(window.location.search).get("reply") === "all")
+      setReply({ ...replyDraft(detail, "replyAll"), html: "<p>Thanks Ayu, 40% on sign-off works for us. Wednesday is perfect, send it over</p>" });
+  }, [detail?.thread.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const index = list.findIndex((r) => same(r, threadRef));
 
   useEffect(() => setLoadImages(false), [threadRef.account, threadRef.id]);
@@ -86,7 +105,7 @@ export function ThreadScreen({
   };
 
   useKeys({
-    escape: onBack,
+    escape: () => (reply ? setReply(null) : onBack()),
     j: () => {
       const n = neighbour(1);
       if (n) onNavigate(n);
@@ -125,6 +144,17 @@ export function ThreadScreen({
       onStar={star}
       onArchive={archive}
       onReply={() => onReply("reply")}
+      dock={
+        reply && (
+          <InlineReply
+            key={`${reply.mode}-${threadRef.id}`}
+            initial={reply}
+            accounts={accounts}
+            onClose={() => setReply(null)}
+            reopen={onCompose}
+          />
+        )
+      }
     />
   );
 }

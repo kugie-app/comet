@@ -1,6 +1,20 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { Shell } from "./Shell";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Toaster, TooltipProvider } from "@comet/ui";
+import { beforeEach, describe, expect, it } from "vitest";
+import { resetFixtures } from "../fixtures/backend";
+import { Shell as RealShell } from "./Shell";
+
+beforeEach(() => resetFixtures());
+
+/** The shell as App renders it, with toasts. */
+function Shell() {
+  return (
+    <TooltipProvider>
+      <RealShell />
+      <Toaster />
+    </TooltipProvider>
+  );
+}
 
 const press = (key: string, opts: Partial<KeyboardEventInit> = {}) =>
   act(() => {
@@ -102,5 +116,61 @@ describe("Thread reader", () => {
     press("e");
     await screen.findByText("3 of 4");
     expect(screen.queryByRole("heading", { name: "Contract draft for January" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Composer", () => {
+  it("writes to a suggested person, sends with ⌘↵ and takes it back with z", async () => {
+    render(<Shell />);
+    await screen.findByText("Daniel Okafor");
+    press("c");
+    await screen.findByText("New message");
+    const to = screen.getByLabelText("To");
+    fireEvent.change(to, { target: { value: "rani" } });
+    const option = await screen.findByRole("option", { name: /Rani Kusuma/ });
+    fireEvent.mouseDown(option);
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Comet beta" } });
+    act(() => {
+      fireEvent.keyDown(screen.getByLabelText("Subject"), { key: "Enter", code: "Enter", metaKey: true });
+    });
+    await waitFor(() => expect(screen.queryByText("New message")).not.toBeInTheDocument());
+    await screen.findByText("Sending…");
+    press("z");
+    await screen.findByText("New message");
+    expect(screen.getByLabelText("Subject")).toHaveValue("Comet beta");
+    expect(within(screen.getByRole("dialog")).getByText("Rani Kusuma")).toBeInTheDocument();
+  });
+
+  it("explains that Send later runs on this Mac before the first schedule", async () => {
+    render(<Shell />);
+    await screen.findByText("Daniel Okafor");
+    press("c");
+    const to = await screen.findByLabelText("To");
+    fireEvent.change(to, { target: { value: "rani@kusuma.example" } });
+    fireEvent.keyDown(to, { key: "Enter", code: "Enter" });
+    act(() => {
+      fireEvent.keyDown(to, { key: "L", code: "KeyL", metaKey: true, shiftKey: true });
+    });
+    await screen.findByText("Send later runs on this Mac");
+    expect(screen.getByText(/Schedule send in Gmail/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Schedule here"));
+    const first = await screen.findByRole("option", { name: /Later today/ });
+    fireEvent.click(first);
+    await screen.findByText(/Scheduled for today, 18:00/);
+  });
+
+  it("replies inline from a thread and collapses with Esc", async () => {
+    render(<Shell />);
+    await screen.findByText("Daniel Okafor");
+    press("j");
+    press("Enter", { code: "Enter" });
+    await screen.findByRole("heading", { name: "Contract draft for January" });
+    press("r");
+    await screen.findByText("Quoted text hidden · Esc to collapse");
+    expect(screen.getByText(/Reply to/).textContent).toContain("Ayu Pratiwi");
+    act(() => {
+      fireEvent.keyDown(screen.getByLabelText("Message"), { key: "Escape", code: "Escape" });
+    });
+    await waitFor(() => expect(screen.queryByText("Quoted text hidden · Esc to collapse")).not.toBeInTheDocument());
   });
 });

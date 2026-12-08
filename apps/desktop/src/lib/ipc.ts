@@ -1,6 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
-import type { Account, Action, ClientStatus, Thread, ThreadDetail, ThreadKind, ThreadRef, Unsubscribed, View } from "./types";
+import type {
+  Account,
+  Action,
+  Addr,
+  ClientStatus,
+  Draft,
+  Queued,
+  StagedFile,
+  Thread,
+  ThreadDetail,
+  ThreadKind,
+  ThreadRef,
+  Unsubscribed,
+  View,
+} from "./types";
 
 /** True inside the Tauri app; false in a plain browser, where the fixture backend answers. */
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -26,6 +40,17 @@ type Commands = {
   };
   images_allow_sender: { args: { email: string }; result: null };
   images_allowed: { args: { email: string }; result: boolean };
+  contacts_search: { args: { query: string }; result: Addr[] };
+  compose_attach: { args: { filename: string; mime: string; data: string }; result: StagedFile };
+  compose_attach_path: { args: { path: string }; result: StagedFile };
+  compose_detach: { args: { id: string }; result: null };
+  draft_save: { args: { draft: Draft }; result: string };
+  draft_discard: { args: { account: string; draftId: string }; result: null };
+  send_queue: { args: { draft: Draft; sendAt?: number | null }; result: Queued };
+  send_cancel: { args: { id: string }; result: Draft | null };
+  outbox_list: { args: Record<string, never>; result: Queued[] };
+  setting_get: { args: { key: string }; result: string | null };
+  setting_set: { args: { key: string; value: string }; result: null };
 };
 
 export type CommandName = keyof Commands;
@@ -38,7 +63,7 @@ export async function call<C extends CommandName>(cmd: C, args?: Args<C>): Promi
   return fixtureCall(cmd, (args ?? {}) as Args<C>);
 }
 
-export type EventName = "accounts-changed" | "mail-changed" | "sync-progress";
+export type EventName = "accounts-changed" | "mail-changed" | "sync-progress" | "outbox-sent" | "outbox-failed";
 
 export async function listen<T = unknown>(event: EventName, handler: (payload: T) => void): Promise<() => void> {
   if (inTauri) return tauriListen<T>(event, (e) => handler(e.payload));

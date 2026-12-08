@@ -245,3 +245,86 @@ Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/h
     assert!(path.ends_with("m1/Contract.pdf"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+mod outbox {
+    use super::*;
+    use crate::compose::{Draft, Outbox, Staging, queue};
+    use comet_store::now_ms;
+
+    fn draft() -> Draft {
+        Draft {
+            account: ME.into(),
+            to: vec![Addr { name: "Rani Kusuma".into(), email: "rani@kusuma.example".into() }],
+            subject: "Comet beta".into(),
+            html: "<p>Hi Rani</p>".into(),
+            text: "Hi Rani".into(),
+            draft_id: Some("d1".into()),
+            ..Default::default()
+        }
+    }
+
+    async fn setup_outbox() -> (MockServer, Arc<Outbox>, Arc<Mutex<Vec<String>>>, Staging) {
+        let (server, sync, events) = setup().await;
+        mount_profile(&server, "100").await;
+        Mock::given(method("GET")).and(path("/gmail/history")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"historyId": "100"}))).mount(&server).await;
+        Mock::given(method("GET")).and(path("/gmail/messages")).respond_with(ResponseTemplate::new(200).set_body_json(json!({}))).mount(&server).await;
+        (server, Arc::new(Outbox::new(sync)), events, Staging::default())
+    }
+
+    #[tokio::test]
+    async fn due_mail_is_sent_once_and_its_draft_removed() {
+        let (server, outbox, events, staging) = setup_outbox().await;
+        Mock::given(method("POST"))
+            .and(path("/gmail/messages/send"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "s1", "threadId": "t9"})))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("DELETE")).and(path("/gmail/drafts/d1")).respond_with(ResponseTemplate::new(204)).expect(1).mount(&server).await;
+        let state = outbox.sync.state.clone();
+        let item = queue(&state, &staging, &draft(), now_ms() + 10_000).unwrap();
+        assert_eq!(outbox.send_due(now_ms()).await, 0, "not due inside the undo window");
+        assert_eq!(outbox.send_due(item.send_at + 1).await, 1);
+        assert_eq!(outbox.send_due(item.send_at + 2).await, 0, "never twice");
+        assert!(events.lock().unwrap().contains(&"outbox-sent".to_string()));
+    }
+
+    #[tokio::test]
+    async fn undo_takes_mail_back_before_it_goes() {
+        let (server, outbox, _events, staging) = setup_outbox().await;
+        Mock::given(method("POST")).and(path("/gmail/messages/send")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&server).await;
+        let state = outbox.sync.state.clone();
+        let item = queue(&state, &staging, &draft(), now_ms() + 10_000).unwrap();
+        assert!(state.store().cancel_outbox(&item.id).unwrap());
+        let back: Draft = serde_json::from_str(&state.store().outbox_item(&item.id).unwrap().unwrap().draft.unwrap()).unwrap();
+        assert_eq!(back, draft());
+        assert_eq!(outbox.send_due(item.send_at + 1).await, 0);
+    }
+
+    #[tokio::test]
+    async fn offline_sends_retry_and_rejected_ones_fail() {
+        let (server, outbox, events, staging) = setup_outbox().await;
+        Mock::given(method("POST")).and(path("/gmail/messages/send")).respond_with(ResponseTemplate::new(503)).up_to_n_times(4).mount(&server).await;
+        let state = outbox.sync.state.clone();
+        let item = queue(&state, &staging, &draft(), 1000).unwrap();
+        assert_eq!(outbox.send_due(2000).await, 0);
+        let o = state.store().outbox_item(&item.id).unwrap().unwrap();
+        assert_eq!(o.state, "scheduled");
+        assert!(o.send_at > 2000, "retried later");
+
+        server.reset().await;
+        Mock::given(path("/token")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"access_token": "at", "expires_in": 3599}))).mount(&server).await;
+        Mock::given(method("POST")).and(path("/gmail/messages/send")).respond_with(ResponseTemplate::new(400).set_body_json(json!({"error": {"message": "Invalid To header"}}))).mount(&server).await;
+        outbox.send_due(o.send_at + 1).await;
+        assert_eq!(state.store().outbox_item(&item.id).unwrap().unwrap().state, "failed");
+        assert!(events.lock().unwrap().contains(&"outbox-failed".to_string()));
+    }
+
+    #[test]
+    fn mail_needs_a_recipient() {
+        let state = AppState::with(comet_store::Store::open_in_memory().unwrap(), Arc::new(comet_gmail::secrets::MemorySecrets::default()), Default::default(), None);
+        let d = Draft { to: vec![], ..draft() };
+        assert!(queue(&state, &Staging::default(), &d, 0).is_err());
+    }
+    use crate::state::AppState;
+}
