@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import App from "../../App";
 import { resetFixtures } from "../../fixtures/backend";
 import { Shell as RealShell } from "../Shell";
+import { readClientJson } from "./ClientForm";
 
 function Shell() {
   return (
@@ -47,6 +48,29 @@ describe("Onboarding", () => {
     expect(await screen.findByText("6 people Gmail filed as Promotions")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open my inbox" }));
     await screen.findByRole("heading", { name: /No one is waiting on you/ });
+  });
+
+  it("connects from the JSON file Google downloads", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Mail from people, first." });
+    press("Enter");
+    await screen.findByRole("heading", { name: "Connect Gmail with your own Google client" });
+    const json = JSON.stringify({
+      installed: { client_id: "48210937-k2v8q9q3e.apps.googleusercontent.com", client_secret: "GOCSPX-fixture-secret" },
+    });
+    await user.upload(screen.getByLabelText("Google client JSON file"), new File([json], "client_secret_48210937.json", { type: "application/json" }));
+    await screen.findByRole("heading", { name: "Add your other accounts" });
+  });
+
+  it("reads Google's client file and refuses anything else", () => {
+    expect(readClientJson('{"installed":{"client_id":" a.apps.googleusercontent.com ","client_secret":"GOCSPX-x"}}')).toEqual({
+      clientId: "a.apps.googleusercontent.com",
+      clientSecret: "GOCSPX-x",
+    });
+    expect(readClientJson('{"web":{"client_id":"b","client_secret":"c"}}')?.clientId).toBe("b");
+    expect(readClientJson('{"installed":{"client_id":"a"}}')).toBeNull();
+    expect(readClientJson("not json")).toBeNull();
   });
 
   it("rejects a client ID that isn't Google's", async () => {
