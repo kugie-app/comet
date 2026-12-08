@@ -42,6 +42,14 @@ impl Auth {
         self.cache.lock().await.insert(account.to_lowercase(), token);
     }
 
+    /// Revokes the account's refresh token at Google. Does nothing when there is no token.
+    pub async fn revoke(&self, account: &str) -> Result<()> {
+        match self.secrets.get(&secrets::token_key(account)) {
+            Some(token) => oauth::revoke(&self.http, &self.endpoints, &token).await,
+            None => Ok(()),
+        }
+    }
+
     /// Forgets the account: drops the cached access token and deletes the refresh token.
     pub async fn forget(&self, account: &str) -> Result<()> {
         self.cache.lock().await.remove(&account.to_lowercase());

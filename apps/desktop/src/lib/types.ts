@@ -12,6 +12,12 @@ export type Account = {
   syncError: string | null;
 };
 
+export type AccountStats = { messages: number; bytes: number };
+
+export type DisconnectPreview = AccountStats & { scheduled: { summary: string; sendAt: number }[] };
+
+export type Disconnected = { bytes: number; revoked: boolean };
+
 export type ClientStatus = {
   configured: boolean;
   clientIdHint: string | null;

@@ -2,6 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
   Account,
+  AccountStats,
+  DisconnectPreview,
+  Disconnected,
   Action,
   Addr,
   ClientStatus,
@@ -24,8 +27,14 @@ type Commands = {
   oauth_client_set: { args: { clientId: string; clientSecret: string }; result: ClientStatus };
   accounts_list: { args: Record<string, never>; result: Account[] };
   account_connect: { args: { loginHint?: string | null }; result: Account };
-  account_disconnect: { args: { id: string }; result: null };
+  account_connect_cancel: { args: Record<string, never>; result: null };
+  account_disconnect_preview: { args: { id: string }; result: DisconnectPreview };
+  account_disconnect: { args: { id: string; revoke?: boolean }; result: Disconnected };
   account_rename: { args: { id: string; name: string }; result: null };
+  account_set_color: { args: { id: string; color: number }; result: null };
+  account_make_default: { args: { id: string }; result: null };
+  account_stats: { args: { id: string }; result: AccountStats };
+  account_resync: { args: { id: string }; result: null };
   threads_list: { args: { view: View; account?: string | null }; result: Thread[] };
   thread_get: { args: { account: string; id: string }; result: ThreadDetail };
   threads_act: { args: { threads: ThreadRef[]; action: Action }; result: null };
@@ -68,7 +77,7 @@ export async function call<C extends CommandName>(cmd: C, args?: Args<C>): Promi
   return fixtureCall(cmd, (args ?? {}) as Args<C>);
 }
 
-export type EventName = "accounts-changed" | "mail-changed" | "sync-progress" | "outbox-sent" | "outbox-failed" | "reminders-returned";
+export type EventName = "oauth-started" | "accounts-changed" | "mail-changed" | "sync-progress" | "outbox-sent" | "outbox-failed" | "reminders-returned";
 
 export async function listen<T = unknown>(event: EventName, handler: (payload: T) => void): Promise<() => void> {
   if (inTauri) return tauriListen<T>(event, (e) => handler(e.payload));

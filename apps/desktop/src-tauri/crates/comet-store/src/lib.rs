@@ -26,6 +26,13 @@ pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountStats {
+    pub messages: i64,
+    pub bytes: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
@@ -419,6 +426,49 @@ impl Store {
     pub fn rename_account(&self, id: &str, name: &str) -> Result<()> {
         self.conn.execute("UPDATE accounts SET name = ?2 WHERE id = ?1", params![id, name])?;
         Ok(())
+    }
+
+    pub fn set_account_color(&self, id: &str, color: i64) -> Result<()> {
+        self.conn.execute("UPDATE accounts SET color = ?2 WHERE id = ?1", params![id, color])?;
+        Ok(())
+    }
+
+    /// Moves an account to the front: it becomes the default and takes ⌃1. Others keep their order.
+    pub fn make_default_account(&self, id: &str) -> Result<()> {
+        let mut ids: Vec<String> = self.accounts()?.into_iter().map(|a| a.id).collect();
+        let Some(i) = ids.iter().position(|a| a == id) else { return Ok(()) };
+        let first = ids.remove(i);
+        ids.insert(0, first);
+        let tx = self.conn.unchecked_transaction()?;
+        for (pos, a) in ids.iter().enumerate() {
+            tx.execute("UPDATE accounts SET position = ?2 WHERE id = ?1", params![a, pos as i64])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Forgets the sync cursor so the next sync starts from scratch. Cached mail stays.
+    pub fn reset_history(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("UPDATE accounts SET history_id = NULL, sync_state = 'new', sync_error = NULL WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Messages and approximate bytes cached for an account: bodies, snippets and headers.
+    pub fn account_stats(&self, id: &str) -> Result<AccountStats> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*),
+                    COALESCE(SUM(LENGTH(COALESCE(body_text, '')) + LENGTH(COALESCE(body_html, ''))
+                                 + LENGTH(snippet) + LENGTH(subject) + 512), 0)
+             FROM messages WHERE account_id = ?1",
+            [id],
+            |r| Ok(AccountStats { messages: r.get(0)?, bytes: r.get(1)? }),
+        )?)
+    }
+
+    /// Outbox items still waiting to be sent from an account.
+    pub fn scheduled_outbox_for(&self, account: &str) -> Result<Vec<OutboxItem>> {
+        Ok(self.scheduled_outbox()?.into_iter().filter(|o| o.account_id == account).collect())
     }
 
     // ---- messages and threads ---------------------------------------------------------------

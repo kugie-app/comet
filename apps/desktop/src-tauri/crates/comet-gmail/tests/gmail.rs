@@ -20,7 +20,11 @@ async fn setup() -> (MockServer, Arc<Auth>, Gmail) {
     let secrets: Arc<dyn Secrets> = Arc::new(MemorySecrets::default());
     let auth = Arc::new(Auth::new(
         reqwest::Client::new(),
-        Endpoints { auth: format!("{}/auth", server.uri()), token: format!("{}/token", server.uri()) },
+        Endpoints {
+            auth: format!("{}/auth", server.uri()),
+            token: format!("{}/token", server.uri()),
+            revoke: format!("{}/revoke", server.uri()),
+        },
         secrets,
     ));
     auth.set_client(&client()).unwrap();
@@ -69,7 +73,7 @@ async fn loopback_flow_exchanges_the_code() {
     });
     let code = lb.wait_for_code("st", Duration::from_secs(5)).await.unwrap();
     assert!(browser.await.unwrap().contains("You're connected"));
-    let ep = Endpoints { auth: String::new(), token: format!("{}/token", server.uri()) };
+    let ep = Endpoints { auth: String::new(), token: format!("{}/token", server.uri()), revoke: format!("{}/revoke", server.uri()) };
     let t = oauth::exchange_code(&reqwest::Client::new(), &ep, &client(), &code, "v", &redirect).await.unwrap();
     assert_eq!(t.refresh_token.as_deref(), Some("rt"));
 }

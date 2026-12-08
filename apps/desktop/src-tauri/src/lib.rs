@@ -32,6 +32,7 @@ pub fn run() {
             app.manage(state);
             app.manage(sync.clone());
             app.manage(Arc::new(compose::Staging::default()));
+            app.manage(Arc::new(accounts::Connecting::default()));
             let outbox = Arc::new(compose::Outbox::new(sync.clone()));
             app.manage(outbox.clone());
             // The outbox sends due mail now, so anything due while Comet was closed goes at launch.
@@ -53,6 +54,12 @@ pub fn run() {
             accounts::account_connect,
             accounts::account_disconnect,
             accounts::account_rename,
+            accounts::account_connect_cancel,
+            accounts::account_disconnect_preview,
+            accounts::account_set_color,
+            accounts::account_make_default,
+            accounts::account_stats,
+            accounts::account_resync,
             mail::threads_list,
             mail::thread_get,
             mail::threads_act,

@@ -7,7 +7,7 @@ export function chipAccount(a: Account): ChipAccount {
   return { id: a.id, name: a.name, domain: a.domain, color: `var(--color-account-${((a.color - 1) % 3) + 1})` };
 }
 
-function useEvent<T>(event: Parameters<typeof listen>[0], handler: (p: T) => void) {
+export function useEvent<T>(event: Parameters<typeof listen>[0], handler: (p: T) => void) {
   useEffect(() => {
     let off: (() => void) | undefined;
     let cancelled = false;
@@ -40,6 +40,14 @@ export function useThreads(view: View, account: string | null) {
   useEffect(reload, [reload]);
   useEvent("mail-changed", reload);
   return { threads, reload };
+}
+
+/** Latest first-sync progress per account, kept after it finishes so rows can show totals. */
+export function useAccountProgress() {
+  const [byAccount, setByAccount] = useState<Record<string, SyncProgress>>({});
+  const on = useCallback((p: SyncProgress) => setByAccount((m) => ({ ...m, [p.accountId]: p })), []);
+  useEvent("sync-progress", on);
+  return byAccount;
 }
 
 export function useSyncProgress() {
