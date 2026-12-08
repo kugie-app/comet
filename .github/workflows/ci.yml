@@ -15,7 +15,7 @@ permissions:
 jobs:
   check:
     name: Typecheck and tests
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v7
 
@@ -48,11 +48,11 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test --workspace --locked
 
-  # macOS runners are often queued for a long time, so the app bundle is built on main only.
+  # The macOS bundle is slow to build, so it runs on main only.
   macos:
     name: macOS app build
     if: github.event_name == 'push'
-    runs-on: macos-latest
+    runs-on: blacksmith-6vcpu-macos-15
     steps:
       - uses: actions/checkout@v7
 
