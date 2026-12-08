@@ -32,6 +32,12 @@ export function HtmlBody({
     const measure = () => setHeight(Math.ceil(doc.documentElement.scrollHeight));
     measure();
     new ResizeObserver(measure).observe(doc.body);
+    // Keys pressed after clicking into the message still reach Comet's shortcuts.
+    doc.addEventListener("keydown", (e) => {
+      const copy = new KeyboardEvent("keydown", e);
+      window.dispatchEvent(copy);
+      if (copy.defaultPrevented) e.preventDefault();
+    });
     doc.addEventListener("click", (e) => {
       const a = (e.target as Element | null)?.closest?.("a[href]");
       if (!a) return;

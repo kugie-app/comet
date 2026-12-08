@@ -111,6 +111,11 @@ describe("Thread reader", () => {
     expect(selected?.textContent).not.toContain("Daniel Okafor");
   });
 
+  it("puts the keyboard in the conversation it opens, so it scrolls at once", async () => {
+    await openAyu();
+    await waitFor(() => expect(document.activeElement?.hasAttribute("data-thread-scroller")).toBe(true));
+  });
+
   it("archives with e and moves on to the next conversation", async () => {
     await openAyu();
     press("e");

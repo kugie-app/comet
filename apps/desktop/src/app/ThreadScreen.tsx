@@ -105,7 +105,12 @@ export function ThreadScreen({
   const quickLook = () => {
     const last = detail?.messages[detail.messages.length - 1];
     const a = last?.attachments.find((x) => !x.inline || !x.contentId);
-    if (!last || !a) return;
+    if (!last || !a) {
+      // Nothing to preview: Space pages down, as it does everywhere else.
+      const s = document.querySelector<HTMLElement>("[data-thread-scroller]");
+      s?.scrollBy({ top: s.clientHeight * 0.85, behavior: "smooth" });
+      return;
+    }
     call("attachment_open", { account: last.accountId, messageId: last.id, index: a.index, mode: "quickLook" }).catch((e) =>
       toast(errorMessage(e)),
     );

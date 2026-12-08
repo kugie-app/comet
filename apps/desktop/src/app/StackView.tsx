@@ -140,6 +140,7 @@ export function StackView({
                       snippet={e.thread.snippet}
                       time={rowTime(e.thread.lastDate)}
                       unread={e.thread.unread}
+                      starred={e.thread.starred}
                       selected={selected === i}
                       onSelect={() => selected !== i && onSelect(i)}
                       onOpen={() => onOpen(i)}
