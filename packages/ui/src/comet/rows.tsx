@@ -232,6 +232,8 @@ export function StackMailRow({
   selected,
   onSelect,
   onOpen,
+  className,
+  ...props
 }: {
   subject: string;
   snippet?: string;
@@ -241,7 +243,7 @@ export function StackMailRow({
   selected?: boolean;
   onSelect?: () => void;
   onOpen?: () => void;
-}) {
+} & Omit<React.ComponentProps<"div">, "onSelect">) {
   return (
     <div
       role="option"
@@ -251,7 +253,9 @@ export function StackMailRow({
       className={cn(
         "flex h-8 shrink-0 items-center gap-3 rounded-row px-3 text-ui tracking-ui",
         selected ? "bg-selected" : "hover:bg-hover",
+        className,
       )}
+      {...props}
     >
       <span className={cn("size-1.5 shrink-0 rounded-full", unread && "bg-accent")} />
       <span className={cn("min-w-0 flex-1 truncate", unread ? "text-ink-2" : "text-ink-soft")}>

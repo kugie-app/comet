@@ -55,7 +55,7 @@ export function Settings({
   onAddAccount: () => void;
   onDisconnect: (a: Account) => void;
 }) {
-  useKeys({ escape: onBack });
+  useKeys({ escape: onBack, "mod+[": onBack });
   return (
     <div className="flex min-h-0 flex-1">
       <nav aria-label="Settings" className="flex w-sidebar shrink-0 flex-col border-r border-line bg-sidebar">

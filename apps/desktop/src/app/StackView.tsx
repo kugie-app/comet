@@ -49,6 +49,7 @@ export function StackView({
   groups,
   entries,
   selected,
+  inRange = () => false,
   onSelect,
   onOpen,
   onBack,
@@ -61,6 +62,8 @@ export function StackView({
   groups: SenderGroup[];
   entries: StackEntry[];
   selected: number;
+  /** Rows in a Shift-selected range. */
+  inRange?: (i: number) => boolean;
   onSelect: (i: number) => void;
   onOpen: (i: number) => void;
   onBack: () => void;
@@ -71,7 +74,7 @@ export function StackView({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    ref.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+    ref.current?.querySelector("[data-cursor]")?.scrollIntoView({ block: "nearest" });
   }, [selected]);
   const total = groups.reduce((n, g) => n + g.threads.length, 0);
   const accounts = useMemo(() => new Set(groups.flatMap((g) => g.threads.map((t) => t.accountId))).size, [groups]);
@@ -142,6 +145,8 @@ export function StackView({
                       unread={e.thread.unread}
                       starred={e.thread.starred}
                       selected={selected === i}
+                      data-cursor={selected === i ? "" : undefined}
+                      {...(inRange(i) && selected !== i ? { className: "bg-selected", "aria-selected": true as const } : {})}
                       onSelect={() => selected !== i && onSelect(i)}
                       onOpen={() => onOpen(i)}
                     />
@@ -150,6 +155,7 @@ export function StackView({
                       key={entryKey(e)}
                       label={`${e.hidden} more from ${g.name}`}
                       selected={selected === i}
+                      data-cursor={selected === i ? "" : undefined}
                       onSelect={() => selected !== i && onSelect(i)}
                       onOpen={() => onOpen(i)}
                     />

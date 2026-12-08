@@ -197,6 +197,14 @@ export function Shell() {
     c: newMessage,
     "ctrl+0": () => setPinnedId(null),
     "mod+,": () => setSettings("general"),
+    // Back, as in a browser: thread → its list → inbox.
+    "mod+[": () => {
+      // Not while writing: ⌘[ there belongs to the text.
+      const el = document.activeElement as HTMLElement | null;
+      if (el?.isContentEditable || el?.tagName === "INPUT" || el?.tagName === "TEXTAREA") return;
+      if (route.name !== "inbox") back();
+      else if (tab === "starred") goInbox();
+    },
   };
   for (const a of accounts ?? []) {
     if (a.position < 9) globalKeys[`ctrl+${a.position + 1}`] = () => setPinnedId(a.id);

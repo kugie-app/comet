@@ -23,6 +23,7 @@ export function InboxView({
   accounts,
   pinned,
   selected,
+  inRange = () => false,
   onSelect,
   onOpen,
   starredView,
@@ -32,14 +33,19 @@ export function InboxView({
   accounts: Account[];
   pinned: boolean;
   selected: number;
+  /** Rows in a Shift-selected range. */
+  inRange?: (i: number) => boolean;
   onSelect: (i: number) => void;
   onOpen: (i: number) => void;
   starredView?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    listRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+    listRef.current?.querySelector("[data-cursor]")?.scrollIntoView({ block: "nearest" });
   }, [selected]);
+  // Rows in a Shift range share the selected look; the cursor row alone keeps its key hints.
+  const marked = (i: number) =>
+    inRange(i) && selected !== i ? { className: "bg-selected", "aria-selected": true as const } : {};
   const { who, where } = headline(people.length, accounts.length, pinned);
   const synced = Math.max(0, ...accounts.map((a) => a.syncedAt ?? 0));
   const syncing = accounts.some((a) => a.syncState === "initial");
@@ -63,7 +69,7 @@ export function InboxView({
             <span className="font-medium text-danger">{failing.name}</span> isn't syncing: {failing.syncError}
           </div>
         )}
-        <div role="listbox" aria-label="Conversations" className="flex flex-col">
+        <div role="listbox" aria-label="Conversations" aria-multiselectable className="flex flex-col">
           {people.map((t, i) => (
             <ConversationRow
               key={`${t.accountId}/${t.id}`}
@@ -75,6 +81,8 @@ export function InboxView({
               unread={t.unread}
               starred={starredView ? false : t.starred}
               selected={selected === i}
+                    {...marked(i)}
+              data-cursor={selected === i ? "" : undefined}
               onSelect={() => selected !== i && onSelect(i)}
               onOpen={() => onOpen(i)}
             />
@@ -106,6 +114,8 @@ export function InboxView({
                     senders={senderSummary(s.senders)}
                     count={s.threads.length}
                     selected={selected === i}
+                    {...marked(i)}
+                    data-cursor={selected === i ? "" : undefined}
                     onSelect={() => selected !== i && onSelect(i)}
                     onOpen={() => onOpen(i)}
                   />
