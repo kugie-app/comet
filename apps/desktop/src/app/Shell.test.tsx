@@ -114,8 +114,27 @@ describe("Thread reader", () => {
   it("archives with e and moves on to the next conversation", async () => {
     await openAyu();
     press("e");
-    await screen.findByText("3 of 4");
+    await screen.findByText("2 of 3");
     expect(screen.queryByRole("heading", { name: "Contract draft for January" })).not.toBeInTheDocument();
+  });
+
+  it("archiving everything in a row never comes back to an archived conversation", async () => {
+    await openAyu();
+    const seen = new Set<string>();
+    // Archive until the list runs out; each step must land on a conversation not seen before.
+    for (let n = 0; n < 10; n++) {
+      const title = screen.queryByRole("heading", { level: 1 })?.textContent ?? "";
+      if (!screen.queryByText(/^\d+ of \d+$/)) break;
+      expect(seen.has(title)).toBe(false);
+      seen.add(title);
+      press("e");
+      // The next conversation (or the list, at the end) has a title of its own.
+      await waitFor(() => {
+        const now = screen.queryByRole("heading", { level: 1 })?.textContent;
+        expect(now && now !== title).toBeTruthy();
+      });
+    }
+    expect(seen.size).toBeGreaterThan(1);
   });
 });
 
