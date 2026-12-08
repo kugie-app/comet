@@ -3,7 +3,7 @@
 //! Sorting sends only sender, subject, Gmail's category and a short preview. Writing sends the
 //! draft and the thread being replied to. Summaries send a long thread's messages.
 
-use crate::Message;
+use crate::{Message, Question};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -66,6 +66,71 @@ pub fn sort_messages(items: &[SortItem]) -> Vec<Message> {
         Message::system(SORT_SYSTEM),
         Message::user(lines.join("\n")),
     ]
+}
+
+/// What each place means, for a decisions model's options.
+const KIND_MEANINGS: &[(&str, &str)] = &[
+    (
+        "person",
+        "Written by a human to this person, expecting them to read or reply: colleagues, friends, clients, recruiters writing personally.",
+    ),
+    (
+        "newsletters",
+        "Editorial content sent to a list: digests, blogs, community posts.",
+    ),
+    (
+        "notifications",
+        "Automated alerts from tools and services: CI, calendars, security, shipping updates.",
+    ),
+    (
+        "receipts",
+        "Orders, invoices, payment confirmations, bookings.",
+    ),
+    ("social", "Social networks and their notifications."),
+    ("updates", "Marketing, promotions, product announcements."),
+];
+
+/// Sorting for a decisions model: every email in the state, one choice question per email keyed
+/// `e<id>`. Read the answers back with [`sort_answers`].
+pub fn sort_decision(items: &[SortItem]) -> (serde_json::Value, Vec<Question>) {
+    let emails: Vec<serde_json::Value> = items
+        .iter()
+        .map(|i| {
+            serde_json::json!({
+                "email": format!("e{}", i.id),
+                "from": i.from,
+                "subject": clip(&i.subject, 160),
+                "preview": clip(&i.preview, PREVIEW_CHARS),
+                "gmailCategory": i.category,
+            })
+        })
+        .collect();
+    let state = serde_json::json!({
+        "task": "Sort these emails for one person's inbox. Gmail's own category is a hint and is often wrong for real people.",
+        "emails": emails,
+    });
+    let options: Vec<(String, serde_json::Value)> = KIND_MEANINGS
+        .iter()
+        .map(|(k, m)| (k.to_string(), serde_json::Value::from(*m)))
+        .collect();
+    let questions = items
+        .iter()
+        .map(|i| Question {
+            key: format!("e{}", i.id),
+            instructions: format!("Where does email e{} belong?", i.id),
+            options: options.clone(),
+        })
+        .collect();
+    (state, questions)
+}
+
+/// Decision answers keyed `e<id>` back to id → kind.
+pub fn sort_answers(answers: &HashMap<String, String>) -> HashMap<String, String> {
+    answers
+        .iter()
+        .filter_map(|(k, v)| Some((k.strip_prefix('e')?.to_string(), v.clone())))
+        .filter(|(_, v)| KINDS.contains(&v.as_str()))
+        .collect()
 }
 
 /// The first JSON object in a model's answer, tolerating code fences and prose around it.
@@ -195,6 +260,17 @@ mod tests {
         i.preview = "x".repeat(5000);
         let m = sort_messages(&[i]);
         assert!(m[1].content.len() < 600);
+    }
+
+    #[test]
+    fn a_decision_asks_once_per_email_with_every_kind() {
+        let (state, qs) = sort_decision(&[item("1"), item("2")]);
+        assert_eq!(qs.len(), 2);
+        assert_eq!(qs[1].key, "e2");
+        assert_eq!(qs[0].options.len(), KINDS.len());
+        assert_eq!(state["emails"][0]["email"], "e1");
+        let back = sort_answers(&HashMap::from([("e2".to_string(), "receipts".to_string())]));
+        assert_eq!(back["2"], "receipts");
     }
 
     #[test]

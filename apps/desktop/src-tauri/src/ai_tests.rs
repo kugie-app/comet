@@ -211,6 +211,95 @@ async fn unsure_mail_is_sorted_logged_and_corrections_count() {
     assert_eq!(usage.by_account[0].key, ME);
 }
 
+/// Two unsure conversations from different senders, both pending.
+fn two_pending(state: &AppState) {
+    let store = state.store();
+    for (id, from, date) in [
+        ("t1", ("Mira Tan", "mira@studio.example"), 10),
+        ("t2", ("Deals", "hello@shop.example"), 20),
+    ] {
+        store
+            .upsert_message(&message(&format!("m{id}"), id, from, &["INBOX"], date))
+            .unwrap();
+        store.set_thread_kind(ME, id, "updates", "rules").unwrap();
+        store.mark_ai_pending(ME, id).unwrap();
+    }
+}
+
+fn decisions(answers: serde_json::Value) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "id": "gen-dec-1",
+        "model": "typesafe/jev-1.13",
+        "answers": answers,
+        "usage": { "input_tokens": 410, "output_tokens": 0, "cost": 0.0000172 }
+    }))
+}
+
+#[tokio::test]
+async fn a_decisions_model_sorts_through_the_decisions_endpoint() {
+    let (server, state) = with_ai().await;
+    ai::update(
+        &state,
+        AiPatch {
+            model: Some("typesafe/jev-1.13".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    two_pending(&state);
+    // Newest first: t2 is e1, t1 is e2. Jev refuses one; that one keeps the rules' guess.
+    Mock::given(method("POST"))
+        .and(path("/alpha/decisions"))
+        .and(body_string_contains(r#""type":"choice""#))
+        .and(body_string_contains("typesafe/jev-1.13"))
+        .respond_with(decisions(json!({
+            "e1": { "type": "refusal" },
+            "e2": { "type": "choice", "choice": "person", "confidence": 0.93 }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let report = ai::sort_pending(&state, 200).await.unwrap();
+    assert_eq!(report.sorted, 1);
+    let t1 = state.store().thread(ME, "t1").unwrap().unwrap();
+    assert_eq!((t1.kind.as_str(), t1.kind_source.as_str()), ("person", "ai"));
+    let t2 = state.store().thread(ME, "t2").unwrap().unwrap();
+    assert_eq!((t2.kind.as_str(), t2.kind_source.as_str()), ("updates", "rules"));
+    assert!(state.store().ai_pending_threads(10).unwrap().is_empty());
+    let usage = ai::usage(&state, 7, Local::now().date_naive()).unwrap();
+    assert_eq!((usage.emails, usage.tokens), (1, 410));
+    assert!((usage.cost_usd - 0.0000172).abs() < 1e-12);
+}
+
+#[tokio::test]
+async fn a_model_the_chat_endpoint_turns_away_is_asked_for_decisions() {
+    let (server, state) = with_ai().await;
+    two_pending(&state);
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({ "error": {
+            "code": 400,
+            "message": "test-model is a decisions model and cannot be used with the chat/completions endpoint."
+        }})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/alpha/decisions"))
+        .respond_with(decisions(json!({
+            "e1": { "type": "choice", "choice": "receipts" },
+            "e2": { "type": "choice", "choice": "person" }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let report = ai::sort_pending(&state, 200).await.unwrap();
+    assert_eq!(report.sorted, 2);
+    assert_eq!(state.store().thread(ME, "t2").unwrap().unwrap().kind, "receipts");
+}
+
 #[tokio::test]
 async fn long_threads_are_summarised_once_until_they_grow() {
     let (server, state) = with_ai().await;

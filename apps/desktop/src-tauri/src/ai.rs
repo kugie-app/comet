@@ -22,15 +22,16 @@ const SORT_BATCH: usize = 25;
 /// Threads with this many messages get a summary.
 pub const SUMMARY_MIN_MESSAGES: i64 = 6;
 
-static SORTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiSettings {
     pub enabled: bool,
     pub provider: ProviderKind,
     pub base_url: String,
+    /// Sorts mail. A decisions model by default.
     pub model: String,
+    /// Writes and summarises.
+    pub chat_model: String,
     pub sorting: bool,
     pub write: bool,
     pub summaries: bool,
@@ -73,6 +74,8 @@ pub fn settings(state: &AppState) -> AiSettings {
             ProviderKind::Custom => text(state, "ai.base_url").unwrap_or_default(),
         },
         model: text(state, "ai.model").unwrap_or_else(|| comet_ai::DEFAULT_MODEL.into()),
+        chat_model: text(state, "ai.chat_model")
+            .unwrap_or_else(|| comet_ai::DEFAULT_CHAT_MODEL.into()),
         sorting: flag(state, "ai.sorting", true),
         write: flag(state, "ai.write", true),
         summaries: flag(state, "ai.summaries", false),
@@ -96,29 +99,80 @@ pub fn key_hint(key: &str) -> String {
     format!("{head}••••{tail}")
 }
 
-fn provider(s: &AiSettings, key: String) -> Provider {
-    Provider {
-        kind: s.provider,
-        base_url: s.base_url.clone(),
-        model: s.model.clone(),
-        api_key: key,
+/// Who answers a call: the provider, its key and one of the two models.
+struct Ai {
+    http: reqwest::Client,
+    key: String,
+    s: AiSettings,
+}
+
+impl Ai {
+    fn client(&self, model: &str) -> Client {
+        Client::new(
+            self.http.clone(),
+            Provider {
+                kind: self.s.provider,
+                base_url: self.s.base_url.clone(),
+                model: model.to_string(),
+                api_key: self.key.clone(),
+            },
+        )
+    }
+
+    fn writer(&self) -> Client {
+        self.client(&self.s.chat_model)
+    }
+
+    /// Sorts one batch: through the decisions endpoint for a decisions model, else by chat.
+    async fn sort(
+        &self,
+        items: &[SortItem],
+    ) -> comet_ai::Result<(HashMap<String, String>, Completion)> {
+        let c = self.client(&self.s.model);
+        let decide = || async {
+            let (state, questions) = prompts::sort_decision(items);
+            let (answers, out) = c.decide(&state, &questions).await?;
+            Ok((prompts::sort_answers(&answers), out))
+        };
+        if comet_ai::is_decisions_model(&self.s.model) {
+            return decide().await;
+        }
+        let chat = c
+            .complete(
+                &prompts::sort_messages(items),
+                Options {
+                    max_tokens: 40 * items.len() as u32 + 60,
+                    temperature: 0.0,
+                },
+            )
+            .await;
+        match chat {
+            Ok(out) => Ok((prompts::parse_sort(&out.text, items), out)),
+            Err(e) if e.wants_decisions() => decide().await,
+            Err(e) => Err(e),
+        }
     }
 }
 
-/// A client when AI is on and a key is stored.
-fn client(state: &AppState) -> Option<(Client, AiSettings)> {
+/// The provider when AI is on and a key is stored.
+fn client(state: &AppState) -> Option<(Ai, AiSettings)> {
     let s = settings(state);
     if !s.enabled {
         return None;
     }
     let key = state.auth.secrets.get(KEY)?;
-    Some((Client::new(state.http.clone(), provider(&s, key)), s))
+    let ai = Ai {
+        http: state.http.clone(),
+        key,
+        s: s.clone(),
+    };
+    Some((ai, s))
 }
 
 fn require(
     state: &AppState,
     feature_on: impl Fn(&AiSettings) -> bool,
-) -> CmdResult<(Client, AiSettings)> {
+) -> CmdResult<(Ai, AiSettings)> {
     let (c, s) = client(state).ok_or(CmdError {
         kind: "ai_off",
         message: "AI is off. Turn it on in Settings › AI.".into(),
@@ -202,7 +256,7 @@ fn sort_item(n: usize, t: &Thread) -> SortItem {
 
 /// Sends the unsure conversations to the model, newest first, and files them where it says.
 pub async fn sort_pending(state: &AppState, limit: usize) -> CmdResult<SortReport> {
-    let Ok(_one_at_a_time) = SORTING.try_lock() else {
+    let Ok(_one_at_a_time) = state.sorting.try_lock() else {
         return Ok(SortReport::default());
     };
     let (client, s) = require(state, |s| s.sorting)?;
@@ -220,17 +274,7 @@ pub async fn sort_pending(state: &AppState, limit: usize) -> CmdResult<SortRepor
                 .enumerate()
                 .map(|(n, t)| sort_item(n, t))
                 .collect();
-            let out = client
-                .complete(
-                    &prompts::sort_messages(&items),
-                    Options {
-                        max_tokens: 40 * items.len() as u32 + 60,
-                        temperature: 0.0,
-                    },
-                )
-                .await
-                .map_err(|e| ai_error(state, e))?;
-            let answers = prompts::parse_sort(&out.text, &items);
+            let (answers, out) = client.sort(&items).await.map_err(|e| ai_error(state, e))?;
             let store = state.store();
             for (item, t) in items.iter().zip(batch) {
                 // Something else may have decided it since: an override or the user's own move.
@@ -367,6 +411,7 @@ pub async fn write(
         instruction.trim()
     };
     let out = client
+        .writer()
         .complete(
             &prompts::write_messages(
                 instruction,
@@ -416,6 +461,7 @@ pub async fn summary(
         }
     }
     let out = client
+        .writer()
         .complete(
             &prompts::summary_messages(&thread.subject, &thread_messages(&msgs)),
             Options {
@@ -564,6 +610,7 @@ pub struct AiPatch {
     pub provider: Option<ProviderKind>,
     pub base_url: Option<String>,
     pub model: Option<String>,
+    pub chat_model: Option<String>,
     pub sorting: Option<bool>,
     pub write: Option<bool>,
     pub summaries: Option<bool>,
@@ -603,6 +650,9 @@ pub fn update(state: &AppState, p: AiPatch) -> CmdResult<AiSettings> {
         if let Some(v) = p.model {
             store.set_setting("ai.model", v.trim())?;
         }
+        if let Some(v) = p.chat_model {
+            store.set_setting("ai.chat_model", v.trim())?;
+        }
         if let Some(v) = p.sorting {
             store.set_setting("ai.sorting", b(v))?;
         }
@@ -626,15 +676,21 @@ pub async fn set_key(state: &AppState, key: &str) -> CmdResult<AiSettings> {
     if s.base_url.is_empty() {
         return Err(CmdError::invalid("Add the provider's base URL first."));
     }
-    let probe = Client::new(state.http.clone(), provider(&s, key.to_string()));
+    // One made-up email through the sorting path: proves the key and the sorting model at once.
+    let probe = Ai {
+        http: state.http.clone(),
+        key: key.to_string(),
+        s: s.clone(),
+    };
+    let sample = SortItem {
+        id: "1".into(),
+        from: "Comet <hello@example.com>".into(),
+        subject: "Checking your key".into(),
+        preview: "This is a test.".into(),
+        category: None,
+    };
     probe
-        .complete(
-            &[comet_ai::Message::user("Reply with the word OK.")],
-            Options {
-                max_tokens: 5,
-                temperature: 0.0,
-            },
-        )
+        .sort(std::slice::from_ref(&sample))
         .await
         .map_err(|e| CmdError {
             kind: if e.is_auth() { "ai_auth" } else { "ai" },

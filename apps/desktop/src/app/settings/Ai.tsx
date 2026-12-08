@@ -7,7 +7,7 @@ import type { AiPatch, AiSettings } from "../../lib/types";
 export function modelLabel(model: string): string {
   const name = model.split("/").pop() ?? model;
   const words = name.replace(/[-_]+(\d)/, " $1").replace(/[-_]+/g, " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return words.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 }
 
 export const providerName = (s: Pick<AiSettings, "provider" | "baseUrl">) => {
@@ -81,7 +81,7 @@ export function AiPane({ onUsage }: { onUsage: () => void }) {
           <Card>
             <Row
               label="Provider"
-              detail={ai.provider === "openrouter" ? "OpenRouter runs Jev 1.13 from TypeSafe. Recommended." : "Any OpenAI-compatible endpoint."}
+              detail={ai.provider === "openrouter" ? `${modelLabel(ai.model)} sorts, ${modelLabel(ai.chatModel)} writes. Recommended.` : "Any OpenAI-compatible endpoint."}
             >
               <Segmented
                 label="Provider"
@@ -94,7 +94,7 @@ export function AiPane({ onUsage }: { onUsage: () => void }) {
               />
             </Row>
             {ai.provider === "custom" && (
-              <Row label="Base URL" detail="Comet calls /chat/completions under it.">
+              <Row label="Base URL" detail="Comet calls /chat/completions, and /alpha/decisions for decision models.">
                 <LazyInput
                   label="Base URL"
                   value={ai.baseUrl}
@@ -104,8 +104,16 @@ export function AiPane({ onUsage }: { onUsage: () => void }) {
                 />
               </Row>
             )}
-            <Row label="Model">
-              <LazyInput label="Model" value={ai.model} className="w-[180px] text-right" onCommit={(model) => void save({ model })} />
+            <Row label="Sorting model" detail="Picks a stack for each email">
+              <LazyInput label="Sorting model" value={ai.model} className="w-[220px] text-right" onCommit={(model) => void save({ model })} />
+            </Row>
+            <Row label="Writing model" detail="Drafts, rewrites and summaries">
+              <LazyInput
+                label="Writing model"
+                value={ai.chatModel}
+                className="w-[220px] text-right"
+                onCommit={(chatModel) => void save({ chatModel })}
+              />
             </Row>
             <KeyRow ai={ai} onSaved={setAi} />
           </Card>

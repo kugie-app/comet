@@ -138,7 +138,10 @@ export type AiSettings = {
   enabled: boolean;
   provider: AiProvider;
   baseUrl: string;
+  /** Sorts mail; a decisions model by default. */
   model: string;
+  /** Writes and summarises. */
+  chatModel: string;
   sorting: boolean;
   write: boolean;
   summaries: boolean;
@@ -147,7 +150,7 @@ export type AiSettings = {
   prices: { inputPerM: number; outputPerM: number };
 };
 
-export type AiPatch = Partial<Pick<AiSettings, "enabled" | "provider" | "baseUrl" | "model" | "sorting" | "write" | "summaries">>;
+export type AiPatch = Partial<Pick<AiSettings, "enabled" | "provider" | "baseUrl" | "model" | "chatModel" | "sorting" | "write" | "summaries">>;
 
 export type SortReport = { sorted: number; moves: { to: ThreadKind; fromCategory: string | null; count: number }[] };
 

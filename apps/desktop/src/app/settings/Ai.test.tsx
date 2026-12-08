@@ -67,7 +67,7 @@ describe("Settings › AI usage", () => {
   it("shows what AI sorted, what it cost and where tokens went", async () => {
     const user = await openSettings(/AI usage/);
     await screen.findByRole("heading", { name: "AI usage" });
-    expect(screen.getByText(/sent to Jev 1\.13 with your key/)).toBeInTheDocument();
+    expect(screen.getByText(/sent with your key/)).toBeInTheDocument();
     expect(screen.getByText("Emails sorted")).toBeInTheDocument();
     expect(screen.getByText("vs the 30 days before")).toBeInTheDocument();
     expect(screen.getByText(/per 1M tokens/)).toBeInTheDocument();
@@ -114,5 +114,6 @@ describe("Write with AI and summaries", () => {
     expect(compact(41_200)).toBe("41.2k");
     expect(compact(1_230_000)).toBe("1.23M");
     expect(modelLabel("typesafe/jev-1.13")).toBe("Jev 1.13");
+    expect(modelLabel("anthropic/claude-haiku-5.5")).toBe("Claude Haiku 5.5");
   });
 });
