@@ -13,8 +13,45 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Typecheck, test and build
+  check:
+    name: Typecheck and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install Tauri system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck and frontend tests
+        run: pnpm turbo run typecheck test
+
+      - name: Rust tests
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --workspace --locked
+
+  # macOS runners are often queued for a long time, so the app bundle is built on main only.
+  macos:
+    name: macOS app build
+    if: github.event_name == 'push'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -30,20 +67,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: apps/desktop/src-tauri
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Frontend tests
-        run: pnpm test
-
-      - name: Rust tests
-        working-directory: src-tauri
-        run: cargo test --locked
 
       - name: Build macOS app (unsigned)
         run: pnpm tauri build --bundles app
