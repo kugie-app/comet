@@ -50,7 +50,8 @@ export function ThreadScreen({
   list: ThreadRef[];
   crumb: string;
   accountName: (id: string) => string;
-  onNavigate: (ref: ThreadRef) => void;
+  /** Opens `ref`; `list` replaces the conversations J and K step through. */
+  onNavigate: (ref: ThreadRef, list?: ThreadRef[]) => void;
   onBack: () => void;
   accounts: Account[];
   /** Opens the composer dialog (forward, or a reply Undo send brought back). */
@@ -84,9 +85,12 @@ export function ThreadScreen({
   }, [detail?.thread.id, detail?.thread.unread]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const neighbour = (step: 1 | -1) => (index >= 0 ? list[index + step] : undefined);
+  /** This conversation left the list (archived, trashed): open its neighbour, and forget it so
+   *  J, K and the next archive can never come back to it. */
   const leave = () => {
     const next = neighbour(1) ?? neighbour(-1);
-    if (next) onNavigate(next);
+    const rest = list.filter((r) => !same(r, threadRef));
+    if (next) onNavigate(next, rest);
     else onBack();
   };
   const star = () => {

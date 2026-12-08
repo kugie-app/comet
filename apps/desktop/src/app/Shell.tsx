@@ -326,7 +326,7 @@ export function Shell() {
           list={route.list}
           crumb={listCrumb(route.back)}
           accountName={accountName}
-          onNavigate={(ref) => setRoute((r) => (r.name === "thread" ? { ...r, ref } : r))}
+          onNavigate={(ref, list) => setRoute((r) => (r.name === "thread" ? { ...r, ref, list: list ?? r.list } : r))}
           onBack={back}
           accounts={accounts}
           onCompose={compose}

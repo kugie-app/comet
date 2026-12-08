@@ -212,6 +212,19 @@ function OpenMessage({
         initials={initialsOf(name)}
         color={colorFor(m.from.email)}
       />
+      {/* Above the body, where it's seen before scrolling through a long newsletter. */}
+      {blocked > 0 && !remote && (
+        <div className="pl-11">
+          <BlockedImagesNotice
+            count={blocked}
+            onLoad={onLoadImages}
+            onAlways={() => {
+              setAllowed(true);
+              void call("images_allow_sender", { email: m.from.email });
+            }}
+          />
+        </div>
+      )}
       <div className="flex flex-col gap-3 pl-11 text-body tracking-[-0.011em] text-ink-2 select-text">
         {m.bodyHtml ? (
           <HtmlBody html={m.bodyHtml} remoteImages={remote} inline={inline} onBlocked={onBlocked} />
@@ -223,18 +236,8 @@ function OpenMessage({
           ))
         )}
       </div>
-      {(blocked > 0 && !remote) || files.length > 0 ? (
+      {files.length > 0 ? (
         <div className="flex flex-col gap-3 pl-11">
-          {blocked > 0 && !remote && (
-            <BlockedImagesNotice
-              count={blocked}
-              onLoad={onLoadImages}
-              onAlways={() => {
-                setAllowed(true);
-                void call("images_allow_sender", { email: m.from.email });
-              }}
-            />
-          )}
           <div className="flex flex-wrap gap-2">
             {files.map((a) => (
               <AttachmentChip
