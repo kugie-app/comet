@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
-import type { Account, Action, ClientStatus, Thread, ThreadDetail, ThreadRef, View } from "./types";
+import type { Account, Action, ClientStatus, Thread, ThreadDetail, ThreadKind, ThreadRef, Unsubscribed, View } from "./types";
 
 /** True inside the Tauri app; false in a plain browser, where the fixture backend answers. */
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -17,6 +17,8 @@ type Commands = {
   threads_act: { args: { threads: ThreadRef[]; action: Action }; result: null };
   sync_now: { args: Record<string, never>; result: null };
   cache_stats: { args: Record<string, never>; result: { messages: number } };
+  sender_move: { args: { email: string; kind: ThreadKind | "muted" }; result: number };
+  sender_unsubscribe: { args: { account: string; messageId: string }; result: Unsubscribed };
 };
 
 export type CommandName = keyof Commands;

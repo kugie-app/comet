@@ -18,6 +18,7 @@ const t = (over: Partial<Thread>): Thread => ({
   category: null,
   kind: "person",
   kindSource: "rules",
+  unsubscribeId: null,
   ...over,
 });
 

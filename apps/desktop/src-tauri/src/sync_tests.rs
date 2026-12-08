@@ -187,3 +187,31 @@ async fn a_revoked_account_is_marked_with_an_error() {
     assert_eq!(a.sync_state, "error");
     assert!(a.sync_error.unwrap().contains("revoked"));
 }
+
+#[tokio::test]
+async fn synced_mail_is_sorted_and_senders_can_be_moved() {
+    let (server, sync, _) = setup().await;
+    mount_profile(&server, "100").await;
+    Mock::given(path("/gmail/messages"))
+        .and(query_param("q", "in:inbox"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"messages": [{"id": "m1", "threadId": "t1"}, {"id": "m2", "threadId": "t2"}]}),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(path("/gmail/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+        .mount(&server)
+        .await;
+    mount_message(&server, raw_json("m1", "t1", "ayu@lumen.example", "Contract", &["INBOX", "CATEGORY_PERSONAL"])).await;
+    mount_message(&server, raw_json("m2", "t2", "notifications@github.example", "PR merged", &["INBOX", "CATEGORY_UPDATES"])).await;
+    sync.full_sync(ME).await.unwrap();
+    let kind = |t: &str| sync.state.store().thread(ME, t).unwrap().unwrap().kind;
+    assert_eq!(kind("t1"), "person");
+    assert_eq!(kind("t2"), "notifications");
+    crate::sort::move_sender(&sync.state, "notifications@github.example", "person").unwrap();
+    assert_eq!(kind("t2"), "person");
+    assert_eq!(sync.state.store().thread(ME, "t2").unwrap().unwrap().kind_source, "override");
+    crate::sort::move_sender(&sync.state, "ayu@lumen.example", "muted").unwrap();
+    assert!(!sync.state.store().thread(ME, "t1").unwrap().unwrap().in_inbox, "muting archives");
+}

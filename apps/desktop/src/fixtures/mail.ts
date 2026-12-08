@@ -121,16 +121,25 @@ const stackSeeds: [ThreadKind, string, [string, string][], number][] = [
   ],
 ];
 
-const githubSubjects = [
-  ["[kugie-app/comet] PR #1 Scaffold Tauri + React app shell and CI", "All checks have passed"],
-  ["[kugie-app/orbit] Dependabot: bump vite to 8.0.3", "Merged into main"],
-  ["[kugie-app/comet] Issue #12 Keyboard focus after archive", "Theo commented"],
-];
+const notificationSubjects: Record<string, [string, string][]> = {
+  GitHub: [
+    ["[kugie-app/comet] PR #1 Scaffold Tauri + React app shell and CI", "All checks have passed"],
+    ["[kugie-app/comet] Issue #2: Account chip jitters on key repeat", "Holding J makes the label flicker between accounts"],
+    ["[kugie-app/orbit] Dependabot: bump vite to 8.0.3", "Merged into main"],
+  ],
+  Vercel: [
+    ["Deployment ready: kugie-site", "Production is live at kugie.app/tools"],
+    ["Build failed: orbit-admin preview", "Type error in settings/page.tsx"],
+  ],
+  "Google Calendar": [["Accepted: Comet design review", "Wed 10 Dec, 14:00–14:30 (WIB)"]],
+  Stripe: [["Payout of $1,240.00 is on its way", "Expected to arrive on 10 December"]],
+};
 
 for (const [kind, noun, senders, total] of stackSeeds) {
   for (let i = 0; i < total; i++) {
     const [name, email] = senders[i % senders.length]!;
-    const gh = kind === "notifications" && name === "GitHub" ? githubSubjects[Math.floor(i / senders.length) % 3] : null;
+    const list = kind === "notifications" ? notificationSubjects[name] : undefined;
+    const gh = list ? list[Math.floor(i / senders.length) % list.length]! : null;
     seeds.push({
       account: i % 3 === 2 ? PERSONAL : WORK,
       id: `t-${kind}-${i}`,
@@ -140,7 +149,7 @@ for (const [kind, noun, senders, total] of stackSeeds) {
       ago: (i + 1) * 3 * hour + i * 7 * min,
       kind,
       unread: i % 4 === 0,
-      listUnsubscribe: kind === "newsletters" || kind === "updates",
+      listUnsubscribe: kind === "newsletters" || kind === "updates" || name === "GitHub" || name === "Vercel",
     });
   }
 }
@@ -199,6 +208,7 @@ export function buildFixtureMail(now: number): { threads: Thread[]; messages: Me
       category: s.kind && s.kind !== "person" ? "updates" : "personal",
       kind: s.kind ?? "person",
       kindSource: "rules",
+      unsubscribeId: s.listUnsubscribe ? `${s.id}-m${count - 1}` : null,
     });
   }
   return { threads, messages };

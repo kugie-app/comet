@@ -133,6 +133,26 @@ const handlers: Handlers = {
   },
   sync_now: () => null,
   cache_stats: () => ({ messages: empty ? 0 : 12_408 }),
+  sender_move: ({ email, kind }) => {
+    const ts = db.threads.filter((t) => t.lastFromEmail === email);
+    for (const t of ts) {
+      if (kind === "muted") t.inInbox = false;
+      else {
+        t.kind = kind;
+        t.kindSource = "override";
+      }
+    }
+    emit("mail-changed");
+    return ts.length;
+  },
+  sender_unsubscribe: async ({ account, messageId }) => {
+    const m = db.messages.find((x) => x.accountId === account && x.id === messageId);
+    if (!m?.listUnsubscribe) return { how: "unavailable" };
+    await delay(400);
+    for (const t of db.threads.filter((t) => t.lastFromEmail === m.from.email)) t.inInbox = false;
+    emit("mail-changed");
+    return { how: "oneClick" };
+  },
 };
 
 export async function fixtureCall<C extends CommandName>(cmd: C, args: Args<C>): Promise<Result<C>> {
