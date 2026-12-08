@@ -30,20 +30,17 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: apps/desktop/src-tauri
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck
-        run: pnpm typecheck
-
-      - name: Frontend tests
-        run: pnpm test
+      - name: Typecheck and frontend tests
+        run: pnpm turbo run typecheck test
 
       - name: Rust tests
-        working-directory: src-tauri
-        run: cargo test --locked
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --workspace --locked
 
       - name: Build macOS app (unsigned)
         run: pnpm tauri build --bundles app
