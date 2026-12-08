@@ -161,6 +161,12 @@ export function Shell() {
   // Reminding an open conversation takes you back to the list it came from.
   const remind = useRemind(() => setRoute((r) => (r.name === "thread" ? r.back : r)));
 
+  // Fixture mode only: `?toast=<text>` shows a toast with Undo, for screenshots.
+  const fixtureToast = fixture("toast");
+  useEffect(() => {
+    if (fixtureToast) toast(fixtureToast, { duration: Infinity, action: { label: "Undo  Z", onClick: () => {} } });
+  }, [fixtureToast]);
+
   useEffect(() => {
     const off = listen<{ count: number; late: boolean }>("reminders-returned", (e) =>
       toast(`${e.count === 1 ? "A conversation is" : `${e.count} conversations are`} back in your inbox${e.late ? ", a little late: Comet was closed" : ""}`),
