@@ -1,7 +1,7 @@
 // Browser fixture mode: answers IPC calls from memory so every screen can be developed and
 // screenshotted without Tauri, Google or the Keychain. Never used inside the app.
 import type { Args, CommandName, Result } from "../lib/ipc";
-import type { Account, Action, ClientStatus, Thread } from "../lib/types";
+import type { Account, Action, ClientStatus, Draft, Thread } from "../lib/types";
 import { buildFixtureMail, FIXTURE_NOW } from "./mail";
 
 export const fixtureEvents = new EventTarget();
@@ -10,19 +10,31 @@ const params = new URLSearchParams(window.location.search);
 /** ?fixture=empty starts with no client and no accounts (first launch). */
 const empty = params.get("fixture") === "empty";
 
-const mail = empty ? { threads: [], messages: [] } : buildFixtureMail(FIXTURE_NOW);
+function fresh() {
+  const mail = empty ? { threads: [], messages: [] } : buildFixtureMail(FIXTURE_NOW);
+  return {
+    threads: mail.threads as Thread[],
+    messages: mail.messages,
+    client: (empty ? null : "4821…9q3e.apps.googleusercontent.com") as string | null,
+    accounts: (empty
+      ? []
+      : [
+          account("you@kugie.app", "Work", 1, 0),
+          account("you@gmail.com", "Personal", 2, 1),
+        ]) as Account[],
+  };
+}
 
-const db = {
-  threads: mail.threads as Thread[],
-  messages: mail.messages,
-  client: (empty ? null : "4821…9q3e.apps.googleusercontent.com") as string | null,
-  accounts: (empty
-    ? []
-    : [
-        account("you@kugie.app", "Work", 1, 0),
-        account("you@gmail.com", "Personal", 2, 1),
-      ]) as Account[],
-};
+const db = fresh();
+
+/** Tests: start every test from the same mailbox. */
+export function resetFixtures() {
+  Object.assign(db, fresh());
+  allowedImages.clear();
+  settings.clear();
+  for (const o of outbox.values()) clearTimeout(o.timer);
+  outbox.clear();
+}
 
 function account(id: string, name: string, color: number, position: number): Account {
   return {
@@ -39,6 +51,9 @@ function account(id: string, name: string, color: number, position: number): Acc
 }
 
 const allowedImages = new Set<string>();
+const settings = new Map<string, string>();
+const outbox = new Map<string, { draft: Draft; sendAt: number; summary: string; timer: ReturnType<typeof setTimeout> }>();
+let nextId = 0;
 
 function emit(name: string, detail?: unknown) {
   fixtureEvents.dispatchEvent(new CustomEvent(name, { detail }));
@@ -145,6 +160,56 @@ const handlers: Handlers = {
     return null;
   },
   images_allowed: ({ email }) => allowedImages.has(email.toLowerCase()),
+  contacts_search: ({ query }) => {
+    const q = query.toLowerCase();
+    const seen = new Map<string, { name: string; email: string }>();
+    for (const m of db.messages) {
+      const a = m.from;
+      if (a.email.includes("@kugie.app") || a.email.includes("@gmail.com")) continue;
+      if (/noreply|notifications|calendar/.test(a.email)) continue;
+      if ((a.name.toLowerCase().includes(q) || a.email.includes(q)) && !seen.has(a.email)) seen.set(a.email, a);
+    }
+    return [...seen.values()].slice(0, 8);
+  },
+  compose_attach: ({ filename, mime, data }) => ({
+    id: `f${nextId++}`,
+    filename,
+    mime: mime || "application/octet-stream",
+    size: Math.floor((data.length * 3) / 4),
+  }),
+  compose_attach_path: ({ path }) => ({ id: `f${nextId++}`, filename: path.split("/").pop() ?? path, mime: "", size: 1024 }),
+  compose_detach: () => null,
+  draft_save: async ({ draft }) => {
+    await delay(150);
+    return draft.draftId ?? `d${nextId++}`;
+  },
+  draft_discard: () => null,
+  send_queue: ({ draft, sendAt }) => {
+    if (draft.to.length + draft.cc.length + draft.bcc.length === 0) throw { kind: "invalid", message: "Add someone to send this to." };
+    const id = `o${nextId++}`;
+    const at = sendAt ?? Date.now() + 10_000;
+    const who = draft.to[0] ? draft.to[0].name || draft.to[0].email : "";
+    const summary = `To ${who}: ${draft.subject || "(no subject)"}`;
+    const timer = setTimeout(() => {
+      outbox.delete(id);
+      emit("outbox-sent", { id, summary, late: false, sendAt: at });
+    }, Math.max(0, at - Date.now()));
+    outbox.set(id, { draft, sendAt: at, summary, timer });
+    return { id, sendAt: at, summary };
+  },
+  send_cancel: ({ id }) => {
+    const o = outbox.get(id);
+    if (!o) return null;
+    clearTimeout(o.timer);
+    outbox.delete(id);
+    return o.draft;
+  },
+  outbox_list: () => [...outbox.entries()].map(([id, o]) => ({ id, sendAt: o.sendAt, summary: o.summary })),
+  setting_get: ({ key }) => settings.get(key) ?? null,
+  setting_set: ({ key, value }) => {
+    settings.set(key, value);
+    return null;
+  },
   sender_move: ({ email, kind }) => {
     const ts = db.threads.filter((t) => t.lastFromEmail === email);
     for (const t of ts) {

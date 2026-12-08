@@ -1,8 +1,8 @@
 import type { ChipAccount, StackKind } from "@comet/ui";
 import { stackMeta, toast } from "@comet/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { call, inTauri } from "../lib/ipc";
-import type { Account, Thread, ThreadRef } from "../lib/types";
+import { call, inTauri, listen } from "../lib/ipc";
+import type { Account, Draft, OutboxFailed, OutboxSent, Thread, ThreadRef } from "../lib/types";
 import { errorMessage } from "../lib/types";
 import { act, plural, undo } from "./actions";
 import { chipAccount, groupInbox, useAccounts, useSyncProgress, useThreads } from "./data";
@@ -11,6 +11,8 @@ import { InboxView, type InboxItem, itemKey } from "./InboxView";
 import { useKeys } from "./keys";
 import { useSelection } from "./selection";
 import { entryKey, groupBySender, type SenderGroup, StackView, stackEntries } from "./StackView";
+import { ComposerDialog } from "./compose/Composer";
+import { emptyDraft } from "./compose/draft";
 import { ThreadScreen } from "./ThreadScreen";
 import { TitleBar } from "./TitleBar";
 
@@ -51,6 +53,18 @@ const THREAD_HINTS: Hint[] = [
   { keys: ["Esc"], label: "back to inbox" },
 ];
 
+/** Fixture mode only: `?compose=demo` opens the composer as Paper shows it. */
+function fixtureDraft(): Draft | null {
+  if (inTauri || new URLSearchParams(window.location.search).get("compose") !== "demo") return null;
+  return {
+    ...emptyDraft("you@kugie.app"),
+    to: [{ name: "Rani Kusuma", email: "rani@kusuma.example" }],
+    subject: "Comet beta: want to try it this week?",
+    html: "<p>Hi Rani,</p><p>We just opened the Comet beta. It's the mail client I mentioned on Thursday: people first, everything else in stacks, and it runs entirely on your Mac.</p><p>If you have 10 minutes this week, I'd love to watch you set it up</p>",
+    draftId: "d-demo",
+  };
+}
+
 const refOf = (t: Thread): ThreadRef => ({ account: t.accountId, id: t.id });
 
 export function Shell() {
@@ -82,8 +96,31 @@ export function Shell() {
   const pinned = chipAccounts.find((a) => a.id === pinnedId) ?? null;
   const current: ChipAccount | null = chipAccounts.find((a) => a.id === following) ?? null;
 
+  const [composing, setComposing] = useState<Draft | null>(fixtureDraft);
+  const compose = useCallback((d: Draft) => setComposing({ ...d }), []);
+
+  useEffect(() => {
+    const offs = [
+      listen<OutboxSent>("outbox-sent", (e) =>
+        toast(e.late ? `Sent late: ${e.summary}. It was due while Comet was closed.` : "Sent"),
+      ),
+      listen<OutboxFailed>("outbox-failed", (e) => {
+        const draft = e.draft ? (JSON.parse(e.draft) as Draft) : null;
+        toast(`Couldn't send. ${e.error}`, {
+          duration: Infinity,
+          action: draft ? { label: "Open", onClick: () => compose(draft) } : undefined,
+        });
+      }),
+    ];
+    return () => offs.forEach((p) => void p.then((f) => f()));
+  }, [compose]);
+
   const globalKeys: Record<string, () => void> = {
     z: () => void undo(),
+    c: () => {
+      const account = pinnedId ?? following ?? accounts?.[0]?.id;
+      if (account) compose(emptyDraft(account));
+    },
     "ctrl+0": () => setPinnedId(null),
   };
   for (const a of accounts ?? []) {
@@ -140,7 +177,8 @@ export function Shell() {
           accountName={accountName}
           onNavigate={(ref) => setRoute((r) => (r.name === "thread" ? { ...r, ref } : r))}
           onBack={back}
-          onReply={() => {}}
+          accounts={accounts}
+          onCompose={compose}
         />
       ) : route.name === "stack" ? (
         <StackScreen
@@ -161,6 +199,15 @@ export function Shell() {
           onFollow={setFollowing}
           onOpenThread={openThread}
           returnKey={returnKey}
+        />
+      )}
+      {composing && accounts && (
+        <ComposerDialog
+          key={composing.draftId ?? JSON.stringify(composing).length}
+          initial={composing}
+          accounts={accounts}
+          onClose={() => setComposing(null)}
+          reopen={compose}
         />
       )}
       <Footer hints={route.name === "thread" ? THREAD_HINTS : route.name === "stack" ? STACK_HINTS : INBOX_HINTS} cached={cached} progress={progress} />

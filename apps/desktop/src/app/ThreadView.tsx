@@ -10,7 +10,8 @@ import {
   colorFor,
   initialsOf,
 } from "@comet/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import type * as React from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { splitPlainText } from "../lib/html";
 import { call } from "../lib/ipc";
 import { messageTime } from "../lib/time";
@@ -71,6 +72,8 @@ export type ThreadViewProps = {
   onStar: () => void;
   onArchive: () => void;
   onReply: () => void;
+  /** Replaces the reply bar, e.g. with an open inline reply. */
+  dock?: React.ReactNode;
 };
 
 // Paper: 03 Thread reader (aIY)
@@ -85,16 +88,22 @@ export function ThreadView({
   onStar,
   onArchive,
   onReply,
+  dock,
 }: ThreadViewProps) {
   const { thread, messages } = detail;
   const [opened, setOpened] = useState<Set<string>>(() => initialOpen(messages));
   useEffect(() => setOpened(initialOpen(messages)), [thread.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scroller = useRef<HTMLDivElement>(null);
+  const docked = !!dock;
+  useEffect(() => {
+    if (docked) scroller.current?.scrollTo?.({ top: scroller.current.scrollHeight, behavior: "smooth" });
+  }, [docked]);
   const last = messages[messages.length - 1];
   const replyTo = last ? (isMe(last) ? last.to[0]?.name || last.to[0]?.email || "" : last.from.name.split(" ")[0] || last.from.email) : "";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto pt-7 pb-4">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto pt-7 pb-4">
         <div className="column flex flex-col gap-2">
           <div className="flex flex-col gap-1.5 pb-2">
             <button type="button" onClick={onBack} className="flex items-center gap-2 self-start text-meta text-ink-faint">
@@ -144,7 +153,7 @@ export function ThreadView({
         </div>
       </div>
       <div className="column shrink-0 pb-5">
-        <ReplyBar to={`${replyTo}`} fromAccount={fromAccount} onClick={onReply} />
+        {dock ?? <ReplyBar to={`${replyTo}`} fromAccount={fromAccount} onClick={onReply} />}
       </div>
     </div>
   );

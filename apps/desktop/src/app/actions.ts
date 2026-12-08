@@ -14,7 +14,14 @@ const inverse: Partial<Record<Action, Action>> = {
   markUnread: "markRead",
 };
 
-let last: { threads: ThreadRef[]; action: Action } | null = null;
+/** What Z undoes: the last action, or a message still in its undo-send window. */
+let last: (() => Promise<void>) | null = null;
+
+/** Shows a toast with Undo (Z) that runs `fn`. */
+export function offerUndo(message: string, fn: () => Promise<void>, duration?: number) {
+  last = fn;
+  toast(message, { duration, action: { label: "Undo  Z", onClick: () => void undo() } });
+}
 
 /** Runs an action, shows the Paper toast with Undo (Z), and remembers it for `undo()`. */
 export async function act(threads: ThreadRef[], action: Action, message?: string) {
@@ -26,18 +33,20 @@ export async function act(threads: ThreadRef[], action: Action, message?: string
     return;
   }
   const back = inverse[action];
-  last = back ? { threads, action: back } : null;
-  if (message) {
-    toast(message, { action: { label: "Undo  Z", onClick: () => void undo() } });
+  const revert = back ? () => call("threads_act", { threads, action: back }).then(() => {}) : null;
+  if (message && revert) offerUndo(message, revert);
+  else {
+    last = revert;
+    if (message) toast(message);
   }
 }
 
 export async function undo() {
   if (!last) return;
-  const { threads, action } = last;
+  const fn = last;
   last = null;
-  await call("threads_act", { threads, action });
   toast.dismiss();
+  await fn();
 }
 
 export function plural(n: number, one: string, many = `${one}s`) {

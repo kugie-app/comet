@@ -120,12 +120,18 @@ fn queues_return_due_items() {
         summary: "To Ayu: Contract".into(),
         state: "scheduled".into(),
         error: None,
+        draft: Some("{}".into()),
     })
     .unwrap();
     assert!(s.due_outbox(4000).unwrap().is_empty());
     assert_eq!(s.due_outbox(6000).unwrap().len(), 1);
-    s.set_outbox_state("o1", "sent", None).unwrap();
-    assert!(s.due_outbox(6000).unwrap().is_empty());
+    assert_eq!(s.outbox_item("o1").unwrap().unwrap().draft.as_deref(), Some("{}"));
+    assert!(s.claim_outbox("o1").unwrap());
+    assert!(!s.claim_outbox("o1").unwrap(), "only one sender takes an item");
+    assert!(!s.cancel_outbox("o1").unwrap(), "too late to cancel once sending");
+    s.reschedule_outbox("o1", 7000, Some("offline")).unwrap();
+    assert!(s.cancel_outbox("o1").unwrap());
+    assert!(s.due_outbox(9000).unwrap().is_empty());
 
     s.add_snooze(&Snooze { account_id: "you@kugie.app".into(), thread_id: "t1".into(), until: 5000 }).unwrap();
     assert_eq!(s.due_snoozes(6000).unwrap().len(), 1);
@@ -168,4 +174,18 @@ fn pending_ops_queue_in_order() {
     s.finish_pending_op(ops[1].id).unwrap();
     let ops = s.pending_ops("you@kugie.app").unwrap();
     assert_eq!((ops.len(), ops[0].attempts), (1, 1));
+}
+
+#[test]
+fn contacts_put_people_you_wrote_to_first() {
+    let s = store();
+    let mut a = msg("m1", "t1", "Daniel@okafor.example", &["INBOX"], 1000);
+    a.from.name = "Daniel Okafor".into();
+    s.upsert_message(&a).unwrap();
+    let mut b = msg("m2", "t2", "you@kugie.app", &["SENT"], 500);
+    b.to = vec![Addr { name: "Dana Lim".into(), email: "dana@lim.example".into() }];
+    s.upsert_message(&b).unwrap();
+    let found = s.contacts("da", 5).unwrap();
+    assert_eq!(found.iter().map(|a| a.email.as_str()).collect::<Vec<_>>(), ["dana@lim.example", "daniel@okafor.example"]);
+    assert_eq!(found[1].name, "Daniel Okafor");
 }
