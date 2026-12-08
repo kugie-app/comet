@@ -228,6 +228,7 @@ export function StackMailRow({
   snippet,
   time,
   unread,
+  starred,
   selected,
   onSelect,
   onOpen,
@@ -236,6 +237,7 @@ export function StackMailRow({
   snippet?: string;
   time: string;
   unread?: boolean;
+  starred?: boolean;
   selected?: boolean;
   onSelect?: () => void;
   onOpen?: () => void;
@@ -253,6 +255,7 @@ export function StackMailRow({
     >
       <span className={cn("size-1.5 shrink-0 rounded-full", unread && "bg-accent")} />
       <span className={cn("min-w-0 flex-1 truncate", unread ? "text-ink-2" : "text-ink-soft")}>
+        {starred && <Icon name="star" size={11} aria-label="Starred" className="mr-1.5 -mt-0.5 inline text-star" />}
         {subject}
         {snippet && <span className="text-ink-faint"> — {snippet}</span>}
       </span>

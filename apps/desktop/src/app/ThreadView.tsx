@@ -96,6 +96,10 @@ export function ThreadView({
   useEffect(() => setOpened(initialOpen(messages)), [thread.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const scroller = useRef<HTMLDivElement>(null);
   const docked = !!dock;
+  // Opening a conversation puts the keyboard in it: arrows, Page Down and Space scroll at once.
+  useEffect(() => {
+    scroller.current?.focus({ preventScroll: true });
+  }, [thread.id]);
   useEffect(() => {
     if (docked) scroller.current?.scrollTo?.({ top: scroller.current.scrollHeight, behavior: "smooth" });
   }, [docked]);
@@ -104,7 +108,7 @@ export function ThreadView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto pt-7 pb-4">
+      <div ref={scroller} tabIndex={-1} data-thread-scroller className="min-h-0 flex-1 overflow-y-auto pt-7 pb-4 outline-none">
         <div className="column flex flex-col gap-2">
           <div className="flex flex-col gap-1.5 pb-2">
             <button type="button" onClick={onBack} className="flex items-center gap-2 self-start text-meta text-ink-faint">
