@@ -1,4 +1,5 @@
 import { Button, ChecklistStep, Kbd, Stepper } from "@comet/ui";
+import { AiStep } from "./AiStep";
 import { type ReactNode, useEffect, useState } from "react";
 import { call, inTauri } from "../../lib/ipc";
 import type { Account, ClientStatus } from "../../lib/types";
@@ -9,8 +10,8 @@ import { useConnect } from "../accounts/useConnect";
 import { useAccountProgress, useAccounts } from "../data";
 import { useKeys } from "../keys";
 
-/** Steps after the welcome screen. The AI step joins when AI ships. */
-export const STEPS = ["welcome", "client", "accounts"] as const;
+/** The welcome screen, then the numbered steps. */
+export const STEPS = ["welcome", "client", "accounts", "ai"] as const;
 export type Step = (typeof STEPS)[number];
 
 /** Fixture mode only: `?onboard=client` opens a step directly, for screenshots. */
@@ -36,6 +37,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   }, [step]);
 
   const n = STEPS.indexOf(step) + 1;
+  const finish = async () => {
+    await call("setting_set", { key: "onboarding.done", value: "true" }).catch(() => {});
+    onDone();
+  };
   const sheetOpen = connect.state.phase === "waiting" || connect.state.phase === "error";
 
   return (
@@ -76,6 +81,13 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             )
           }
         />
+      ) : step === "ai" ? (
+        <TwoColumn
+          step={n}
+          title="Sort the noise with AI"
+          lead="Optional, but recommended. Comet starts from Gmail's own categories. With a key, it also sorts receipts from newsletters and spots the people Gmail files as promotions."
+          right={<AiStep onDone={() => void finish()} />}
+        />
       ) : (
         <TwoColumn
           step={n}
@@ -87,10 +99,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               accounts={accounts ?? []}
               onAdd={() => void connect.start()}
               onBack={() => setStep("client")}
-              onContinue={async () => {
-                await call("setting_set", { key: "onboarding.done", value: "true" }).catch(() => {});
-                onDone();
-              }}
+              onContinue={() => setStep("ai")}
             />
           }
         />

@@ -12,6 +12,8 @@ pub struct AppState {
     store: Mutex<Store>,
     pub auth: Arc<Auth>,
     pub gmail: Gmail,
+    /// Shared HTTP client for the AI provider.
+    pub http: reqwest::Client,
 }
 
 impl AppState {
@@ -27,12 +29,12 @@ impl AppState {
             .timeout(std::time::Duration::from_secs(60))
             .build()
             .expect("http client");
-        let auth = Arc::new(Auth::new(http, endpoints, secrets));
+        let auth = Arc::new(Auth::new(http.clone(), endpoints, secrets));
         let gmail = match gmail_base {
             Some(base) => Gmail::with_base(auth.clone(), base),
             None => Gmail::new(auth.clone()),
         };
-        AppState { store: Mutex::new(store), auth, gmail }
+        AppState { store: Mutex::new(store), auth, gmail, http }
     }
 
     pub fn store(&self) -> MutexGuard<'_, Store> {

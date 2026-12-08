@@ -1,7 +1,7 @@
 // Browser fixture mode: answers IPC calls from memory so every screen can be developed and
 // screenshotted without Tauri, Google or the Keychain. Never used inside the app.
 import type { Args, CommandName, Result } from "../lib/ipc";
-import type { Account, Action, ClientStatus, Draft, Thread } from "../lib/types";
+import type { Account, Action, AiSettings, ClientStatus, Draft, Thread, UsageReport } from "../lib/types";
 import { buildFixtureMail, FIXTURE_NOW } from "./mail";
 
 export const fixtureEvents = new EventTarget();
@@ -18,6 +18,8 @@ function fresh(empty = startEmpty) {
   return {
     threads: mail.threads as Thread[],
     messages: mail.messages,
+    ai: freshAi(empty),
+    summaries: new Map<string, string>(),
     client: (empty ? null : "4821…9q3e.apps.googleusercontent.com") as string | null,
     accounts: (empty
       ? []
@@ -25,6 +27,75 @@ function fresh(empty = startEmpty) {
           account("you@kugie.app", "Work", 1, 0),
           account("you@gmail.com", "Personal", 2, 1),
         ]) as Account[],
+  };
+}
+
+/** ?ai=off keeps the key but turns AI off; ?ai=none has no key yet. A new install starts with none. */
+function freshAi(empty: boolean): AiSettings {
+  const mode = empty ? "none" : (params.get("ai") ?? "on");
+  return {
+    enabled: mode === "on",
+    provider: "openrouter",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "typesafe/jev-1.13",
+    sorting: true,
+    write: true,
+    summaries: params.get("summaries") !== "off",
+    keyHint: mode === "none" ? null : "sk-or-v1••••3f9a",
+    keyError: null,
+    prices: { inputPerM: 0.042, outputPerM: 0 },
+  };
+}
+
+/** A believable month of usage, the same on every load. */
+function fixtureUsage(days: number): UsageReport {
+  const day = 86_400_000;
+  const end = new Date(FIXTURE_NOW);
+  const wave = (i: number) => {
+    const d = new Date(end.getTime() - i * day);
+    const weekend = d.getDay() === 0 || d.getDay() === 6;
+    const r = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
+    return { weekend, r };
+  };
+  const row = (i: number) => {
+    const { weekend, r } = wave(i);
+    const base = weekend ? 11_000 : 26_000;
+    return {
+      date: new Date(end.getTime() - i * day).toLocaleDateString("en-CA"),
+      sorting: Math.round(base + r * 14_000),
+      write: Math.round((weekend ? 1500 : 6000) + r * 8000),
+      summary: Math.round((weekend ? 1200 : 3000) + r * 2600),
+    };
+  };
+  const daily = Array.from({ length: days }, (_, n) => row(days - 1 - n));
+  const before = Array.from({ length: days }, (_, n) => row(2 * days - 1 - n));
+  const sum = (rs: typeof daily) => rs.reduce((t, d) => t + d.sorting + d.write + d.summary, 0);
+  const tokens = sum(daily);
+  const sorting = daily.reduce((t, d) => t + d.sorting, 0);
+  const write = daily.reduce((t, d) => t + d.write, 0);
+  const input = Math.round(tokens * 0.86);
+  const emails = Math.round(sorting / 230);
+  return {
+    days,
+    model: "typesafe/jev-1.13",
+    emails,
+    emailsBefore: Math.round(sum(before) * 0.78 / 230 * 0.9),
+    tokens,
+    tokensBefore: sum(before),
+    inputTokens: input,
+    outputTokens: tokens - input,
+    costUsd: (input * 0.042) / 1e6,
+    corrections: Math.round(emails * 0.008),
+    daily,
+    byFeature: [
+      { key: "sorting", tokens: sorting },
+      { key: "write", tokens: write },
+      { key: "summary", tokens: tokens - sorting - write },
+    ],
+    byAccount: [
+      { key: "you@kugie.app", tokens: Math.round(tokens * 0.71) },
+      { key: "you@gmail.com", tokens: tokens - Math.round(tokens * 0.71) },
+    ],
   };
 }
 
@@ -328,6 +399,54 @@ const handlers: Handlers = {
       const [account, id] = k.split("/") as [string, string];
       return { account, id, until, subject: db.threads.find((t) => t.id === id)?.subject ?? "" };
     }),
+  ai_settings: () => db.ai,
+  ai_update: ({ patch }) => {
+    if (patch.enabled && !db.ai.keyHint) throw { kind: "invalid", message: "Add an API key first." };
+    Object.assign(db.ai, patch);
+    if (patch.provider === "openrouter") db.ai.baseUrl = "https://openrouter.ai/api/v1";
+    if (patch.provider === "custom") db.ai.baseUrl = "";
+    return db.ai;
+  },
+  ai_set_key: async ({ key }) => {
+    await delay(FAST ? 0 : 700);
+    const k = key.trim();
+    if (!k) throw { kind: "invalid", message: "Paste an API key." };
+    if (k.length < 16 || k.includes("bad")) throw { kind: "ai_auth", message: "The provider refused the key: No auth credentials found" };
+    Object.assign(db.ai, { keyHint: `${k.slice(0, 8)}••••${k.slice(-4)}`, keyError: null, enabled: true });
+    return db.ai;
+  },
+  ai_remove_key: () => Object.assign(db.ai, { keyHint: null, keyError: null, enabled: false }),
+  ai_sort_now: async () => {
+    if (!db.ai.enabled) throw { kind: "ai_off", message: "AI is off. Turn it on in Settings › AI." };
+    await delay(FAST ? 0 : 1400);
+    return {
+      sorted: 41,
+      moves: [
+        { to: "receipts", fromCategory: "updates", count: 11 },
+        { to: "person", fromCategory: "promotions", count: 6 },
+      ],
+    };
+  },
+  ai_write: async ({ instruction, draft }) => {
+    if (!db.ai.enabled || !db.ai.write) throw { kind: "ai_off", message: "AI is off. Turn it on in Settings › AI." };
+    await delay(FAST ? 0 : 900);
+    if (draft.trim()) return `${draft.trim().replace(/\s+$/, "")}\n\n(Tightened: ${instruction || "clearer"}.)`;
+    return /thursday/i.test(instruction)
+      ? "Hi,\n\nThursday works for me. I'll bring the January figures so we can go through them together.\n\nThanks"
+      : "Hi,\n\nThanks for this. I've had a look and I'm happy to go ahead. Let me know if you need anything else from me.\n\nThanks";
+  },
+  ai_summary: async ({ account, threadId }) => {
+    if (!db.ai.enabled || !db.ai.summaries) return null;
+    const n = db.messages.filter((m) => m.accountId === account && m.threadId === threadId).length;
+    if (n < 6) return null;
+    await delay(FAST ? 0 : 600);
+    return "You and Theo settled on the 14th for the offsite, and Theo is booking the train. Nothing else is needed from you unless that date clashes.";
+  },
+  ai_usage: ({ days }) => {
+    if (!db.ai.keyHint && !db.ai.enabled) return { ...fixtureUsage(days), emails: 0, emailsBefore: 0, tokens: 0, tokensBefore: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, corrections: 0, daily: [], byFeature: [], byAccount: [] };
+    if (!db.ai.enabled && params.get("ai") === "off") return { ...fixtureUsage(days), tokens: 0, daily: [], byFeature: [], byAccount: [] };
+    return fixtureUsage(days);
+  },
   setting_get: ({ key }) => settings.get(key) ?? null,
   setting_set: ({ key, value }) => {
     settings.set(key, value);

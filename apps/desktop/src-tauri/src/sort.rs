@@ -146,9 +146,12 @@ pub fn classify(state: &AppState, threads: &BTreeSet<(String, String)>) {
 /// Moves a sender for good: stores the override and re-sorts every cached thread from them.
 pub fn move_sender(state: &AppState, email: &str, kind: &str) -> comet_store::Result<usize> {
     let store = state.store();
-    store.set_sender_override(email, kind)?;
     let threads = store.threads_from_sender(email)?;
     drop(store);
+    if kind != MUTED {
+        crate::ai::record_corrections(state, &threads, kind);
+    }
+    state.store().set_sender_override(email, kind)?;
     let set: BTreeSet<(String, String)> = threads.into_iter().collect();
     let n = set.len();
     classify(state, &set);

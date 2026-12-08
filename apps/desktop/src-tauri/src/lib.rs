@@ -1,4 +1,5 @@
 mod accounts;
+mod ai;
 mod compose;
 mod error;
 mod mail;
@@ -87,6 +88,14 @@ pub fn run() {
             remind::thread_remind,
             remind::thread_remind_cancel,
             remind::reminders_list,
+            ai::ai_settings,
+            ai::ai_update,
+            ai::ai_set_key,
+            ai::ai_remove_key,
+            ai::ai_sort_now,
+            ai::ai_write,
+            ai::ai_summary,
+            ai::ai_usage,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -96,3 +105,5 @@ pub fn run() {
 mod tests;
 #[cfg(test)]
 mod sync_tests;
+#[cfg(test)]
+mod ai_tests;

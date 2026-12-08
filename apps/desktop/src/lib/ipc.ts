@@ -3,6 +3,10 @@ import { listen as tauriListen } from "@tauri-apps/api/event";
 import type {
   Account,
   AccountStats,
+  AiPatch,
+  AiSettings,
+  SortReport,
+  UsageReport,
   DisconnectPreview,
   Disconnected,
   Action,
@@ -64,6 +68,14 @@ type Commands = {
   search_gmail: { args: { query: string }; result: Thread[] };
   thread_remind: { args: { account: string; id: string; until: number }; result: null };
   thread_remind_cancel: { args: { account: string; id: string }; result: null };
+  ai_settings: { args: Record<string, never>; result: AiSettings };
+  ai_update: { args: { patch: AiPatch }; result: AiSettings };
+  ai_set_key: { args: { key: string }; result: AiSettings };
+  ai_remove_key: { args: Record<string, never>; result: AiSettings };
+  ai_sort_now: { args: Record<string, never>; result: SortReport };
+  ai_write: { args: { account: string; threadId?: string | null; instruction: string; draft: string }; result: string };
+  ai_summary: { args: { account: string; threadId: string }; result: string | null };
+  ai_usage: { args: { days: number }; result: UsageReport };
   reminders_list: { args: Record<string, never>; result: { account: string; id: string; until: number; subject: string }[] };
 };
 
