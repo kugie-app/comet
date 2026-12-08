@@ -8,3 +8,10 @@ afterEach(() => {
 
 // jsdom lacks these browser APIs.
 Element.prototype.scrollIntoView = function scrollIntoView() {};
+
+// jsdom has no ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;

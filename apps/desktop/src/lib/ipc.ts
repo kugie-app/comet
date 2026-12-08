@@ -19,6 +19,13 @@ type Commands = {
   cache_stats: { args: Record<string, never>; result: { messages: number } };
   sender_move: { args: { email: string; kind: ThreadKind | "muted" }; result: number };
   sender_unsubscribe: { args: { account: string; messageId: string }; result: Unsubscribed };
+  message_inline_images: { args: { account: string; messageId: string }; result: Record<string, string> };
+  attachment_open: {
+    args: { account: string; messageId: string; index: number; mode: "quickLook" | "save" };
+    result: string;
+  };
+  images_allow_sender: { args: { email: string }; result: null };
+  images_allowed: { args: { email: string }; result: boolean };
 };
 
 export type CommandName = keyof Commands;

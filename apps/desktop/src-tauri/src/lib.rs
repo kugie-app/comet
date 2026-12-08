@@ -1,6 +1,7 @@
 mod accounts;
 mod error;
 mod mail;
+mod reader;
 mod sort;
 mod state;
 mod sync;
@@ -50,6 +51,10 @@ pub fn run() {
             mail::cache_stats,
             mail::sender_move,
             mail::sender_unsubscribe,
+            reader::message_inline_images,
+            reader::attachment_open,
+            reader::images_allow_sender,
+            reader::images_allowed,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

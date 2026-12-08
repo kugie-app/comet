@@ -38,6 +38,8 @@ function account(id: string, name: string, color: number, position: number): Acc
   };
 }
 
+const allowedImages = new Set<string>();
+
 function emit(name: string, detail?: unknown) {
   fixtureEvents.dispatchEvent(new CustomEvent(name, { detail }));
 }
@@ -133,6 +135,16 @@ const handlers: Handlers = {
   },
   sync_now: () => null,
   cache_stats: () => ({ messages: empty ? 0 : 12_408 }),
+  message_inline_images: () => ({}),
+  attachment_open: async ({ mode }) => {
+    await delay(200);
+    return mode === "save" ? "~/Downloads/attachment" : "/tmp/attachment";
+  },
+  images_allow_sender: ({ email }) => {
+    allowedImages.add(email.toLowerCase());
+    return null;
+  },
+  images_allowed: ({ email }) => allowedImages.has(email.toLowerCase()),
   sender_move: ({ email, kind }) => {
     const ts = db.threads.filter((t) => t.lastFromEmail === email);
     for (const t of ts) {
