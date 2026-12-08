@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prepareHtml, splitPlainText } from "./html";
+import { linkParts, prepareHtml, splitPlainText } from "./html";
 
 describe("prepareHtml", () => {
   it("removes scripts and handlers and blocks remote images", () => {
@@ -47,5 +47,18 @@ describe("splitPlainText", () => {
     const r = splitPlainText("Hi both,\n\nSee attached.\n\nOn Fri, Ayu wrote:\n> earlier");
     expect(r.paragraphs).toEqual(["Hi both,", "See attached."]);
     expect(r.quote).toContain("> earlier");
+  });
+});
+
+describe("linkParts", () => {
+  it("links web addresses in plain text and leaves the punctuation after them", () => {
+    const parts = linkParts("Open Terradium's page: https://track.example/3ts/www.site.com%2Fp/1/x-. Or see www.site.com, (or https://en.wikipedia.org/wiki/Comet_(film)).");
+    expect(parts.filter((p) => "href" in p)).toEqual([
+      { href: "https://track.example/3ts/www.site.com%2Fp/1/x-", text: "https://track.example/3ts/www.site.com%2Fp/1/x-" },
+      { href: "https://www.site.com", text: "www.site.com" },
+      { href: "https://en.wikipedia.org/wiki/Comet_(film)", text: "https://en.wikipedia.org/wiki/Comet_(film)" },
+    ]);
+    expect(parts.map((p) => p.text).join("")).toContain("x-. Or see");
+    expect(linkParts("no links here")).toEqual([{ text: "no links here" }]);
   });
 });

@@ -100,6 +100,25 @@ p{margin:0 0 12px}</style>`;
   return { doc: `<!doctype html><html><head>${base}</head><body>${dom.body.innerHTML}</body></html>`, blocked, ownCanvas, hasQuote };
 }
 
+/** A plain-text paragraph split into text and the web links in it. Trailing punctuation stays text. */
+export function linkParts(text: string): ({ text: string } | { href: string; text: string })[] {
+  const out: ({ text: string } | { href: string; text: string })[] = [];
+  const re = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
+  let at = 0;
+  for (const m of text.matchAll(re)) {
+    let url = m[0];
+    // Drop trailing punctuation, but keep a closing bracket the URL opened, as in Wikipedia links.
+    const count = (c: string) => url.split(c).length - 1;
+    while (/[.,;:!?\]'>]$/.test(url) || (url.endsWith(")") && count(")") > count("("))) url = url.slice(0, -1);
+    const start = m.index ?? 0;
+    if (start > at) out.push({ text: text.slice(at, start) });
+    out.push({ href: /^www\./i.test(url) ? `https://${url}` : url, text: url });
+    at = start + url.length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at) });
+  return out;
+}
+
 /** Plain-text bodies: paragraphs, with a trailing quoted reply split off. */
 export function splitPlainText(text: string): { paragraphs: string[]; quote: string | null } {
   const lines = text.replace(/\r\n/g, "\n").split("\n");

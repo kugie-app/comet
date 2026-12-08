@@ -13,6 +13,12 @@
   --col-width: min(680px, calc(100vw - var(--col-left) - 40px));
 }
 
+/* Long URLs and unbroken strings wrap instead of running past their box, everywhere. Rows that
+   truncate with an ellipsis set nowrap and are unaffected. */
+html {
+  overflow-wrap: anywhere;
+}
+
 .column {
   margin-left: var(--col-left);
   width: var(--col-width);

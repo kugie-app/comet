@@ -12,7 +12,8 @@ import {
 } from "@comet/ui";
 import type * as React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { splitPlainText } from "../lib/html";
+import { linkParts, splitPlainText } from "../lib/html";
+import { openUrl } from "../lib/open";
 import { call } from "../lib/ipc";
 import { messageTime } from "../lib/time";
 import type { AttachmentMeta, Message, ThreadDetail } from "../lib/types";
@@ -218,7 +219,23 @@ function OpenMessage({
         ) : (
           plain?.paragraphs.map((p, i) => (
             <p key={i} className="whitespace-pre-wrap">
-              {p}
+              {linkParts(p).map((part, j) =>
+                "href" in part ? (
+                  <a
+                    key={j}
+                    href={part.href}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      void openUrl(part.href);
+                    }}
+                    className="text-[#828fff] underline decoration-[#828fff]/40 underline-offset-2 hover:decoration-[#828fff]"
+                  >
+                    {part.text}
+                  </a>
+                ) : (
+                  part.text
+                ),
+              )}
             </p>
           ))
         )}
