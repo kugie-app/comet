@@ -36,6 +36,19 @@ Comet runs locally on your Mac. You connect Gmail with **your own Google OAuth c
 
 Out of scope for v1: Outlook and IMAP, Windows and Linux, mobile, shared inboxes, and a hosted version.
 
+## Development
+
+Prerequisites:
+
+- macOS with Xcode Command Line Tools (`xcode-select --install`)
+- [Node.js](https://nodejs.org) 20 or later and [pnpm](https://pnpm.io)
+- [Rust](https://rustup.rs) (stable)
+
+```sh
+pnpm install
+pnpm tauri dev
+```
+
 ## Contributing
 
 Issues and pull requests are welcome. Please include screenshots or a short recording with any UI change.
