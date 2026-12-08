@@ -135,6 +135,7 @@ export function ThreadView({
             </div>
             <div className="text-meta text-ink-faint">{threadMeta(messages)}</div>
           </div>
+          <ThreadSummary account={thread.accountId} threadId={thread.id} count={messages.length} />
           {messages.map((m) =>
             opened.has(m.id) ? (
               <OpenMessage key={m.id} message={m} loadImages={loadImages} onLoadImages={onLoadImages} />
@@ -253,5 +254,29 @@ function OpenMessage({
         </div>
       ) : null}
     </article>
+  );
+}
+
+/** Threads with this many messages get an AI summary, when summaries are on. */
+export const SUMMARY_MIN_MESSAGES = 6;
+
+/** A two-line AI summary above long threads. Built in code; nothing shows when AI is off. */
+function ThreadSummary({ account, threadId, count }: { account: string; threadId: string; count: number }) {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    setText(null);
+    if (count < SUMMARY_MIN_MESSAGES) return;
+    let live = true;
+    call("ai_summary", { account, threadId }).then((t) => live && setText(t), () => {});
+    return () => {
+      live = false;
+    };
+  }, [account, threadId, count]);
+  if (!text) return null;
+  return (
+    <section aria-label="Summary" className="flex gap-2.5 rounded-control border border-line bg-white/[0.025] px-3.5 py-3">
+      <Icon name="sparkle" className="mt-0.5 shrink-0 text-accent" />
+      <p className="text-ui text-ink-2 select-text">{text}</p>
+    </section>
   );
 }

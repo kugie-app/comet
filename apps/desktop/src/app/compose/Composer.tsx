@@ -12,12 +12,14 @@ import {
   cn,
   toast,
 } from "@comet/ui";
+import type { Editor as TipTap } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
-import { inTauri } from "../../lib/ipc";
+import { call, inTauri } from "../../lib/ipc";
 import type { Account, Draft } from "../../lib/types";
 import { LocalFirstNotice, localFirstReminder, noticeDismissed } from "../LocalFirstNotice";
 import { fileSize, fileType } from "../ThreadView";
 import { WhenPicker } from "../WhenPicker";
+import { AiPrompt, textToHtml } from "./AiPrompt";
 import { names } from "./draft";
 import { Editor } from "./Editor";
 import { FromPicker } from "./FromPicker";
@@ -102,11 +104,13 @@ export function ComposerDialog(props: Props) {
             initialHtml={draft.html}
             autofocus={draft.to.length > 0}
             onChange={(html, text) => update({ html, text })}
+            onReady={c.setEditor}
             className="flex-1"
           />
           {draft.quoteHtml && <p className="text-meta text-ink-faint">{draft.mode === "forward" ? "Forwarded message below" : "Quoted text hidden"}</p>}
           <Attachments c={c} />
         </div>
+        {c.aiPrompt}
         <div className="flex h-14 shrink-0 items-center gap-2.5 border-t border-line pr-3 pl-4">
           <SendButton onClick={() => void c.send()} />
           <AiButton onClick={c.ai} />
@@ -149,9 +153,10 @@ export function InlineReply(props: Props) {
         <span className="ml-auto text-meta text-ink-faint">{statusLabel(c.composer.status)}</span>
       </div>
       <div className="flex max-h-[40vh] flex-col gap-2.5 overflow-y-auto p-4">
-        <Editor initialHtml={draft.html} onChange={(html, text) => update({ html, text })} />
+        <Editor initialHtml={draft.html} onChange={(html, text) => update({ html, text })} onReady={c.setEditor} />
         <Attachments c={c} />
       </div>
+      {c.aiPrompt}
       <div className="flex items-center gap-2.5 pt-2.5 pr-3 pb-3 pl-4">
         <SendButton onClick={() => void c.send()} />
         <AiButton onClick={c.ai} />
@@ -238,7 +243,45 @@ function useComposerFlow({ initial, accounts, onClose, reopen }: Props) {
     onClose();
     toast("Saved to Gmail drafts. Open it in Gmail to schedule it there.");
   };
-  const ai = () => toast("Turn on AI in Settings › AI to write with it.");
+  const [editor, setEditor] = useState<TipTap | null>(null);
+  const [writing, setWriting] = useState<{ busy: boolean; error: string | null } | null>(null);
+  const ai = () => setWriting((w) => (w ? null : { busy: false, error: null }));
+  const runAi = async (instruction: string) => {
+    const before = composer.draft;
+    setWriting({ busy: true, error: null });
+    try {
+      const text = await call("ai_write", { account: before.account, threadId: before.threadId, instruction, draft: before.text });
+      const html = textToHtml(text);
+      editor?.commands.setContent(html, { emitUpdate: false });
+      composer.update({ html, text });
+      setWriting(null);
+      editor?.commands.focus("end");
+      toast(before.text.trim() ? "Rewritten with AI" : "Written with AI", {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            editor?.commands.setContent(before.html, { emitUpdate: false });
+            composer.update({ html: before.html, text: before.text });
+          },
+        },
+      });
+    } catch (e) {
+      const err = e as { kind?: string; message?: string };
+      setWriting({ busy: false, error: err.message ?? String(e) });
+    }
+  };
+  const aiPrompt = writing && (
+    <AiPrompt
+      rewriting={!!composer.draft.text.trim()}
+      busy={writing.busy}
+      error={writing.error}
+      onRun={(i) => void runAi(i)}
+      onClose={() => {
+        setWriting(null);
+        editor?.commands.focus();
+      }}
+    />
+  );
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const mod = e.metaKey;
@@ -323,5 +366,5 @@ function useComposerFlow({ initial, accounts, onClose, reopen }: Props) {
     </>
   );
 
-  return { composer, send, collapse, later, ai, onKeyDown, dropProps, extras, fileInput };
+  return { composer, send, collapse, later, ai, aiPrompt, setEditor, onKeyDown, dropProps, extras, fileInput };
 }

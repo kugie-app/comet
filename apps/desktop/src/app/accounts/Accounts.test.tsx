@@ -29,7 +29,7 @@ describe("Onboarding", () => {
     await screen.findByRole("heading", { name: "Mail from people, first." });
     press("Enter");
     await screen.findByRole("heading", { name: "Connect Gmail with your own Google client" });
-    expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
+    expect(screen.getByText("Step 2 of 4")).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Client ID"), "48210937-k2v8q9q3e.apps.googleusercontent.com");
     await user.type(screen.getByLabelText(/Client secret/), "GOCSPX-fixture-secret");
@@ -39,6 +39,13 @@ describe("Onboarding", () => {
     await screen.findByRole("heading", { name: "Add your other accounts" });
     expect(await screen.findByText("Work")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    // AI is optional: a key that works shows what the first sort changed.
+    await screen.findByRole("heading", { name: "Sort the noise with AI" });
+    await user.type(screen.getByLabelText("API key"), "sk-or-v1-fixture-key-3f9a{Enter}");
+    expect(await screen.findByText(/Key works/)).toBeInTheDocument();
+    expect(await screen.findByText("6 people Gmail filed as Promotions")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open my inbox" }));
     await screen.findByRole("heading", { name: /No one is waiting on you/ });
   });
 

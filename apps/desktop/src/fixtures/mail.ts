@@ -59,7 +59,7 @@ const seeds: Seed[] = [
     subject: "Offsite dates",
     body: "Works for me, let's lock the 14th and book the train.",
     ago: 1 * day + 3 * hour,
-    count: 4,
+    count: 7,
     participants: ["Mira", "Theo"],
     starred: true,
   },

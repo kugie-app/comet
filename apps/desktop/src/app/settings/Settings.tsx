@@ -25,12 +25,16 @@ import { TextButton } from "../accounts/Sheet";
 import { ShortcutGrid } from "../CheatSheet";
 import { useAccountProgress } from "../data";
 import { useKeys } from "../keys";
+import { AiPane } from "./Ai";
+import { AiUsagePane } from "./AiUsage";
 
-export type SettingsSection = "general" | "accounts" | "shortcuts" | "about";
+export type SettingsSection = "general" | "accounts" | "ai" | "usage" | "shortcuts" | "about";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: IconName }[] = [
   { id: "general", label: "General", icon: "settings" },
   { id: "accounts", label: "Accounts", icon: "user" },
+  { id: "ai", label: "AI", icon: "ai" },
+  { id: "usage", label: "AI usage", icon: "bars" },
   { id: "shortcuts", label: "Shortcuts", icon: "keyboard" },
   { id: "about", label: "About Comet", icon: "info" },
 ];
@@ -96,8 +100,12 @@ export function Settings({
         </div>
       </nav>
       <main className="min-h-0 flex-1 overflow-y-auto bg-panel">
-        <div className="flex flex-col gap-7 pt-16 pb-12 pl-[72px]">
-          {section === "accounts" ? (
+        <div className={cn("flex flex-col pb-12 pl-[72px]", section === "usage" ? "pt-11" : section === "ai" ? "gap-6 pt-11" : "gap-7 pt-16")}>
+          {section === "usage" ? (
+            <AiUsagePane accounts={accounts} onTurnOn={() => onSection("ai")} />
+          ) : section === "ai" ? (
+            <AiPane onUsage={() => onSection("usage")} />
+          ) : section === "accounts" ? (
             <AccountsPane accounts={accounts} onAdd={onAddAccount} onDisconnect={onDisconnect} />
           ) : section === "shortcuts" ? (
             <Pane title="Shortcuts" lead="Comet is built to be used from the keyboard. Press ? anywhere for this list.">

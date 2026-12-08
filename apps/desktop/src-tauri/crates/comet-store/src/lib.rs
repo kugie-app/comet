@@ -227,6 +227,7 @@ fn migrations() -> Migrations<'static> {
         M::up("ALTER TABLE threads ADD COLUMN ai_pending INTEGER NOT NULL DEFAULT 0;"),
         M::up("ALTER TABLE threads ADD COLUMN unsubscribe_id TEXT;"),
         M::up("ALTER TABLE outbox ADD COLUMN draft_json TEXT;"),
+        M::up(include_str!("migration_6.sql")),
     ])
 }
 
@@ -1081,6 +1082,44 @@ impl Store {
             "INSERT INTO ai_usage (at, account_id, feature, model, input_tokens, output_tokens, cost_usd, emails, kept)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![u.at, u.account_id, u.feature, u.model, u.input_tokens, u.output_tokens, u.cost_usd, u.emails, u.kept],
+        )?;
+        Ok(())
+    }
+
+    /// The user moved a conversation the AI had sorted: counts against "Kept where AI put it".
+    pub fn record_ai_correction(&self, account_id: &str, thread_id: &str, from_kind: &str, to_kind: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO ai_corrections (at, account_id, thread_id, from_kind, to_kind) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![now_ms(), account_id, thread_id, from_kind, to_kind],
+        )?;
+        Ok(())
+    }
+
+    pub fn ai_corrections_between(&self, since: i64, until: i64) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM ai_corrections WHERE at >= ?1 AND at < ?2",
+            params![since, until],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// A summary written when the thread had `message_count` messages.
+    pub fn ai_summary(&self, account_id: &str, thread_id: &str) -> Result<Option<(i64, String)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT message_count, text FROM ai_summaries WHERE account_id = ?1 AND thread_id = ?2",
+                params![account_id, thread_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn save_ai_summary(&self, account_id: &str, thread_id: &str, message_count: i64, text: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO ai_summaries (account_id, thread_id, message_count, text, at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(account_id, thread_id) DO UPDATE SET message_count = excluded.message_count, text = excluded.text, at = excluded.at",
+            params![account_id, thread_id, message_count, text, now_ms()],
         )?;
         Ok(())
     }

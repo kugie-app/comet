@@ -29,6 +29,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 comet-store = { version = "0.1.0", path = "crates/comet-store" }
 comet-gmail = { version = "0.1.0", path = "crates/comet-gmail" }
+comet-ai = { version = "0.1.0", path = "crates/comet-ai" }
+chrono = "0.4.45"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time", "macros"] }
 tauri-plugin-opener = "2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }

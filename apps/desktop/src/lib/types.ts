@@ -131,3 +131,40 @@ export type Draft = {
 export type Queued = { id: string; sendAt: number; summary: string };
 export type OutboxSent = { id: string; summary: string; late: boolean; sendAt: number };
 export type OutboxFailed = { id: string; summary: string; error: string; draft: string | null };
+
+export type AiProvider = "openrouter" | "custom";
+
+export type AiSettings = {
+  enabled: boolean;
+  provider: AiProvider;
+  baseUrl: string;
+  model: string;
+  sorting: boolean;
+  write: boolean;
+  summaries: boolean;
+  keyHint: string | null;
+  keyError: string | null;
+  prices: { inputPerM: number; outputPerM: number };
+};
+
+export type AiPatch = Partial<Pick<AiSettings, "enabled" | "provider" | "baseUrl" | "model" | "sorting" | "write" | "summaries">>;
+
+export type SortReport = { sorted: number; moves: { to: ThreadKind; fromCategory: string | null; count: number }[] };
+
+export type AiFeature = "sorting" | "write" | "summary";
+
+export type UsageReport = {
+  days: number;
+  model: string;
+  emails: number;
+  emailsBefore: number;
+  tokens: number;
+  tokensBefore: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+  corrections: number;
+  daily: { date: string; sorting: number; write: number; summary: number }[];
+  byFeature: { key: AiFeature; tokens: number }[];
+  byAccount: { key: string; tokens: number }[];
+};

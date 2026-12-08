@@ -241,6 +241,8 @@ export function Shell() {
       ),
       { id: "shortcuts", group: "Go to", label: "Keyboard shortcuts", icon: "keyboard", shortcut: "?", run: () => setSheet(true) },
       { id: "settings", group: "Go to", label: "Settings", icon: "settings", shortcut: "⌘,", run: () => setSettings("general") },
+      { id: "settings-ai", group: "Go to", label: "AI settings", icon: "ai", run: () => setSettings("ai") },
+      { id: "settings-usage", group: "Go to", label: "AI usage", icon: "bars", run: () => setSettings("usage") },
       { id: "acc-add", group: "Accounts", label: "Add Gmail account", icon: "plus", run: () => setAdding({ loginHint: null }) },
       { id: "acc-manage", group: "Accounts", label: "Manage accounts", icon: "user", run: () => setSettings("accounts") },
       { id: "acc-all", group: "Accounts", label: "Show all accounts", icon: "inbox", shortcut: "⌃0", run: () => setPinnedId(null) },

@@ -228,3 +228,20 @@ fn accounts_reorder_recolour_and_report_their_cache() {
     s.delete_account("you@kugie.app").unwrap();
     assert!(s.outbox_item("o1").unwrap().is_none(), "scheduled sends go with the account");
 }
+
+#[test]
+fn ai_corrections_and_summaries_are_kept_per_thread() {
+    let s = store();
+    s.upsert_message(&msg("m1", "t1", "ayu@lumen.id", &["INBOX"], 1000)).unwrap();
+    s.record_ai_correction("you@kugie.app", "t1", "updates", "person").unwrap();
+    assert_eq!(s.ai_corrections_between(0, i64::MAX).unwrap(), 1);
+    assert_eq!(s.ai_corrections_between(0, 1).unwrap(), 0);
+
+    assert!(s.ai_summary("you@kugie.app", "t1").unwrap().is_none());
+    s.save_ai_summary("you@kugie.app", "t1", 6, "First.").unwrap();
+    s.save_ai_summary("you@kugie.app", "t1", 7, "Second.").unwrap();
+    assert_eq!(s.ai_summary("you@kugie.app", "t1").unwrap(), Some((7, "Second.".into())));
+    s.delete_account("you@kugie.app").unwrap();
+    assert!(s.ai_summary("you@kugie.app", "t1").unwrap().is_none());
+    assert_eq!(s.ai_corrections_between(0, i64::MAX).unwrap(), 0);
+}

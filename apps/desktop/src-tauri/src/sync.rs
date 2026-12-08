@@ -265,6 +265,7 @@ impl Syncer {
         for a in accounts {
             self.sync_account(&a.id).await;
         }
+        crate::ai::after_sync(self).await;
     }
 
     /// Applies an action to the cache now and queues it for Gmail.
