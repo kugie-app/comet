@@ -2,15 +2,16 @@ import { useEffect, useRef } from "react";
 
 export type KeyMap = Record<string, (e: KeyboardEvent) => void>;
 
-/** "shift+e", "ctrl+1", "mod+k" (⌘ on macOS), "?" — normalised from a KeyboardEvent. */
+/** "shift+e", "shift+arrowdown", "ctrl+1", "mod+k" (⌘ on macOS), "?" — normalised from a KeyboardEvent. */
 export function keyName(e: KeyboardEvent): string {
   const parts: string[] = [];
   if (e.metaKey) parts.push("mod");
   if (e.ctrlKey) parts.push("ctrl");
   if (e.altKey) parts.push("alt");
   let key = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase();
-  // Shifted punctuation keeps its own name ("?", "#"); shifted letters become "shift+x".
-  if (e.shiftKey && /^[a-z]$/.test(key)) parts.push("shift");
+  // Shifted punctuation keeps its own name ("?", "#"); shifted letters and named keys
+  // (arrows, Enter) become "shift+x".
+  if (e.shiftKey && (/^[a-z]$/.test(key) || e.key.length > 1)) parts.push("shift");
   if (e.code.startsWith("Digit") && (e.ctrlKey || e.metaKey)) key = e.code.slice(5);
   if (key === " ") key = "space";
   parts.push(key);

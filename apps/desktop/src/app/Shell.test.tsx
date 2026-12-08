@@ -44,6 +44,34 @@ describe("Inbox", () => {
     await screen.findByText("Daniel Okafor");
   });
 
+  it("selects several with ⇧J and archives them all with e", async () => {
+    render(<Shell />);
+    await screen.findByText("Daniel Okafor");
+    press("J", { shiftKey: true });
+    press("ArrowDown", { code: "ArrowDown", shiftKey: true });
+    const marked = () => screen.getAllByRole("option").filter((o) => o.getAttribute("aria-selected") === "true");
+    expect(marked()).toHaveLength(3);
+    press("e");
+    await screen.findByText("Archived 3 conversations");
+    await waitFor(() => expect(screen.queryByText("Ayu Pratiwi")).not.toBeInTheDocument());
+    expect(screen.queryByText("Daniel Okafor")).not.toBeInTheDocument();
+    expect(screen.getByText("Rani Kusuma")).toBeInTheDocument();
+    expect(marked()).toHaveLength(1);
+  });
+
+  it("offers bulk actions in ⌘K and drops the selection with Esc", async () => {
+    render(<Shell />);
+    await screen.findByText("Daniel Okafor");
+    press("J", { shiftKey: true });
+    press("k", { metaKey: true });
+    fireEvent.click(await screen.findByText("Star 2 conversations"));
+    await screen.findByText("Starred 2 conversations");
+    press("J", { shiftKey: true });
+    press("Escape", { code: "Escape" });
+    const marked = screen.getAllByRole("option").filter((o) => o.getAttribute("aria-selected") === "true");
+    expect(marked).toHaveLength(1);
+  });
+
   it("pins an account with ⌃2 and unpins with ⌃0", async () => {
     render(<Shell />);
     await screen.findByText("Ayu Pratiwi");
@@ -62,6 +90,16 @@ describe("Open stack", () => {
     fireEvent.click(row);
     await screen.findByText(/messages from \d+ senders/);
   };
+
+  it("archives a Shift-selected range inside a stack; Esc drops the range before leaving", async () => {
+    await openNotifications();
+    press("ArrowDown", { code: "ArrowDown", shiftKey: true });
+    press("Escape", { code: "Escape" });
+    expect(screen.getByText("GitHub")).toBeInTheDocument();
+    press("J", { shiftKey: true });
+    press("e");
+    await screen.findByText("Archived 2 conversations");
+  });
 
   it("opens with Enter, groups by sender and goes back with Esc", async () => {
     await openNotifications();
@@ -114,6 +152,12 @@ describe("Thread reader", () => {
   it("puts the keyboard in the conversation it opens, so it scrolls at once", async () => {
     await openAyu();
     await waitFor(() => expect(document.activeElement?.hasAttribute("data-thread-scroller")).toBe(true));
+  });
+
+  it("goes back with ⌘[", async () => {
+    await openAyu();
+    press("[", { metaKey: true, code: "BracketLeft" });
+    await screen.findByText("Daniel Okafor");
   });
 
   it("archives with e and moves on to the next conversation", async () => {

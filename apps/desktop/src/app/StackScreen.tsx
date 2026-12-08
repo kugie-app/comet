@@ -83,14 +83,44 @@ export function StackScreen({
     else if (e?.type === "thread") onOpenThread(refOf(e.thread), all.map(refOf));
   };
 
+  // Shift-selected rows: the conversations in them ("N more" rows bring nothing).
+  const bulkThreads = sel.bulk ? sel.marked.flatMap((e) => (e.type === "thread" ? [e.thread] : [])) : [];
+  const bulkRefs = bulkThreads.map(refOf);
+  const convs = plural(bulkRefs.length, "conversation");
+  const bulk = {
+    archive: () => {
+      sel.release();
+      void act(bulkRefs, "archive", `Archived ${convs}`);
+    },
+    trash: () => {
+      sel.release();
+      void act(bulkRefs, "trash", `Moved ${convs} to Trash`);
+    },
+    star: () => {
+      const all = bulkThreads.every((t) => t.starred);
+      void act(bulkRefs, all ? "unstar" : "star", `${all ? "Unstarred" : "Starred"} ${convs}`);
+    },
+    remind: () => {
+      sel.release();
+      onRemind(bulkRefs);
+    },
+  };
+
   useKeys({
     j: sel.next,
     arrowdown: sel.next,
     k: sel.prev,
     arrowup: sel.prev,
-    escape: onBack,
+    "shift+j": sel.extendNext,
+    "shift+arrowdown": sel.extendNext,
+    "shift+k": sel.extendPrev,
+    "shift+arrowup": sel.extendPrev,
+    // Esc drops a selection first, then leaves the stack.
+    escape: () => (sel.bulk ? sel.clear() : onBack()),
     enter: () => open(sel.selected),
+    "#": () => sel.bulk && bulk.trash(),
     e: () => {
+      if (sel.bulk) return bulk.archive();
       if (cur?.type === "thread") {
         sel.release();
         void act([refOf(cur.thread)], "archive", "Archived");
@@ -98,8 +128,13 @@ export function StackScreen({
     },
     "shift+e": archiveAll,
     u: () => cur && void unsubscribe(cur.group),
-    s: () => cur?.type === "thread" && void act([refOf(cur.thread)], cur.thread.starred ? "unstar" : "star", cur.thread.starred ? "Unstarred" : "Starred"),
+    s: () => {
+      if (sel.bulk) return bulk.star();
+      if (cur?.type !== "thread") return;
+      void act([refOf(cur.thread)], cur.thread.starred ? "unstar" : "star", cur.thread.starred ? "Unstarred" : "Starred");
+    },
     h: () => {
+      if (sel.bulk) return bulk.remind();
       if (cur?.type !== "thread") return;
       sel.release();
       onRemind([refOf(cur.thread)]);
@@ -110,7 +145,16 @@ export function StackScreen({
   const commands: Command[] = [
     { id: "archive-all", group: "Actions", label: `Archive the ${label} stack · ${all.length}`, icon: "archive", shortcut: "⇧E", run: archiveAll },
   ];
-  if (cur) {
+  if (sel.bulk) {
+    const allStarred = bulkThreads.every((t) => t.starred);
+    commands.unshift(
+      { id: "bulk-archive", group: "Actions", label: `Archive ${convs}`, icon: "archive", shortcut: "E", run: bulk.archive },
+      { id: "bulk-star", group: "Actions", label: `${allStarred ? "Unstar" : "Star"} ${convs}`, icon: "star", shortcut: "S", run: bulk.star },
+      { id: "bulk-remind", group: "Actions", label: `Remind me about ${convs}…`, icon: "clock", shortcut: "H", run: bulk.remind },
+      { id: "bulk-trash", group: "Actions", label: `Move ${convs} to Trash`, icon: "trash", shortcut: "#", run: bulk.trash },
+      { id: "bulk-clear", group: "Actions", label: "Clear selection", icon: "close", shortcut: "Esc", run: sel.clear },
+    );
+  } else if (cur) {
     const g = cur.group;
     if (cur.type === "thread") {
       commands.unshift(
@@ -126,7 +170,7 @@ export function StackScreen({
     );
   }
   useScreenCommands({
-    context: cur?.type === "thread" ? [g0(cur), cur.thread.subject] : cur ? [cur.group.name] : [label],
+    context: sel.bulk ? [`${convs} selected`] : cur?.type === "thread" ? [g0(cur), cur.thread.subject] : cur ? [cur.group.name] : [label],
     commands,
   });
 
@@ -136,6 +180,7 @@ export function StackScreen({
       groups={groups}
       entries={entries}
       selected={sel.selected}
+      inRange={sel.inRange}
       onSelect={sel.select}
       onOpen={open}
       onBack={onBack}

@@ -60,13 +60,48 @@ export function InboxScreen({
     else if (item?.type === "thread") onOpenThread(refOf(item.thread), people.map(refOf));
   };
 
+  // Shift-selected rows: every conversation in them (a stack row brings its whole stack).
+  const bulkRefs = sel.bulk ? sel.marked.flatMap(refs) : [];
+  const bulkThreads = sel.bulk ? sel.marked.flatMap((i) => (i.type === "thread" ? [i.thread] : i.stack.threads)) : [];
+  const n = bulkRefs.length;
+  const convs = plural(n, "conversation");
+  const bulk = {
+    archive: () => {
+      sel.release();
+      void act(bulkRefs, starred ? "unstar" : "archive", `${starred ? "Unstarred" : "Archived"} ${convs}`);
+    },
+    trash: () => {
+      sel.release();
+      void act(bulkRefs, "trash", `Moved ${convs} to Trash`);
+    },
+    star: () => {
+      const all = bulkThreads.every((t) => t.starred);
+      void act(bulkRefs, all ? "unstar" : "star", `${all ? "Unstarred" : "Starred"} ${convs}`);
+    },
+    read: () => void act(bulkRefs, "markRead", `Marked ${convs} as read`),
+    toggleRead: () => {
+      const anyUnread = bulkThreads.some((t) => t.unread);
+      void act(bulkRefs, anyUnread ? "markRead" : "markUnread", `Marked ${convs} as ${anyUnread ? "read" : "unread"}`);
+    },
+    remind: () => {
+      sel.release();
+      onRemind(bulkRefs);
+    },
+  };
+
   useKeys({
     j: sel.next,
     arrowdown: sel.next,
     k: sel.prev,
     arrowup: sel.prev,
+    "shift+j": sel.extendNext,
+    "shift+arrowdown": sel.extendNext,
+    "shift+k": sel.extendPrev,
+    "shift+arrowup": sel.extendPrev,
+    escape: sel.clear,
     enter: () => open(sel.selected),
     e: () => {
+      if (sel.bulk) return bulk.archive();
       if (cur?.type !== "thread") return;
       sel.release();
       void act(refs(cur), starred ? "unstar" : "archive", starred ? "Unstarred" : "Archived");
@@ -78,23 +113,28 @@ export function InboxScreen({
       void act(r, "archive", `Archived ${plural(r.length, "message")}`);
     },
     s: () => {
+      if (sel.bulk) return bulk.star();
       if (cur?.type !== "thread") return;
       void act(refs(cur), cur.thread.starred ? "unstar" : "star", cur.thread.starred ? "Unstarred" : "Starred");
     },
     "#": () => {
+      if (sel.bulk) return bulk.trash();
       if (!cur) return;
       const r = refs(cur);
       sel.release();
       void act(r, "trash", r.length > 1 ? `Moved ${plural(r.length, "message")} to Trash` : "Moved to Trash");
     },
     u: () => {
+      if (sel.bulk) return bulk.toggleRead();
       if (cur?.type !== "thread") return;
       void act(refs(cur), cur.thread.unread ? "markRead" : "markUnread");
     },
     "shift+u": () => {
+      if (sel.bulk) return bulk.read();
       if (cur?.type === "thread") void act(refs(cur), "markRead", "Marked as read");
     },
     h: () => {
+      if (sel.bulk) return bulk.remind();
       if (cur?.type !== "thread") return;
       sel.release();
       onRemind(refs(cur));
@@ -102,7 +142,18 @@ export function InboxScreen({
   });
 
   const commands: Command[] = [];
-  if (cur?.type === "thread") {
+  if (sel.bulk) {
+    const allStarred = bulkThreads.every((t) => t.starred);
+    const anyUnread = bulkThreads.some((t) => t.unread);
+    commands.push(
+      { id: "bulk-archive", group: "Actions", label: `${starred ? "Unstar" : "Archive"} ${convs}`, icon: "archive", shortcut: "E", run: bulk.archive },
+      { id: "bulk-star", group: "Actions", label: `${allStarred ? "Unstar" : "Star"} ${convs}`, icon: "star", shortcut: "S", run: bulk.star },
+      { id: "bulk-read", group: "Actions", label: `Mark ${convs} as ${anyUnread ? "read" : "unread"}`, icon: anyUnread ? "check" : "mail", shortcut: "U", run: bulk.toggleRead },
+      { id: "bulk-remind", group: "Actions", label: `Remind me about ${convs}…`, icon: "clock", shortcut: "H", run: bulk.remind },
+      { id: "bulk-trash", group: "Actions", label: `Move ${convs} to Trash`, icon: "trash", shortcut: "#", run: bulk.trash },
+      { id: "bulk-clear", group: "Actions", label: "Clear selection", icon: "close", shortcut: "Esc", run: sel.clear },
+    );
+  } else if (cur?.type === "thread") {
     const t = cur.thread;
     commands.push(
       { id: "open", group: "Actions", label: "Open conversation", icon: "mail", shortcut: "↵", run: () => open(sel.selected) },
@@ -133,7 +184,7 @@ export function InboxScreen({
     });
   }
   useScreenCommands({
-    context: cur?.type === "thread" ? [threadSender(cur.thread), cur.thread.subject] : cur?.type === "stack" ? [stackMeta[cur.stack.kind].label] : null,
+    context: sel.bulk ? [`${convs} selected`] : cur?.type === "thread" ? [threadSender(cur.thread), cur.thread.subject] : cur?.type === "stack" ? [stackMeta[cur.stack.kind].label] : null,
     commands,
   });
 
@@ -144,6 +195,7 @@ export function InboxScreen({
       accounts={accounts}
       pinned={pinned}
       selected={sel.selected}
+      inRange={sel.inRange}
       onSelect={sel.select}
       onOpen={open}
       starredView={starred}

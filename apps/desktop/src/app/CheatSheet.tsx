@@ -6,7 +6,8 @@ const SECTIONS: { title: string; keys: [string, string][] }[] = [
     keys: [
       ["J  K", "Next and previous"],
       ["↵", "Open"],
-      ["Esc", "Back"],
+      ["⇧J  ⇧K", "Select several (or ⇧↑ ⇧↓)"],
+      ["Esc  ⌘[", "Back"],
       ["G I", "Inbox"],
       ["G S", "Starred"],
       ["/  ⌘K", "Search or run a command"],
