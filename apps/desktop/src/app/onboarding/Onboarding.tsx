@@ -36,6 +36,13 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     call("oauth_client_status").then(setClient, () => {});
   }, [step]);
 
+  // Once Gmail is connected, setup is done: the AI step is optional, and quitting there must not
+  // bring the welcome screen back on the next launch.
+  const connected = (accounts?.length ?? 0) > 0;
+  useEffect(() => {
+    if (connected) void call("setting_set", { key: "onboarding.done", value: "true" }).catch(() => {});
+  }, [connected]);
+
   const n = STEPS.indexOf(step) + 1;
   const finish = async () => {
     await call("setting_set", { key: "onboarding.done", value: "true" }).catch(() => {});
