@@ -1,8 +1,29 @@
-// Placeholder shell. The real UI is being designed in Paper; do not build on this.
+import { Toaster, TooltipProvider } from "@comet/ui";
+import { useEffect, useState } from "react";
+import { Kit } from "./kit/Kit";
+
+function useHash() {
+  const [hash, setHash] = useState(() => window.location.hash);
+  useEffect(() => {
+    const on = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return hash;
+}
+
 export default function App() {
+  const hash = useHash();
   return (
-    <main className="flex h-screen items-center justify-center select-none">
-      <h1 className="text-2xl font-semibold tracking-tight">Comet</h1>
-    </main>
+    <TooltipProvider>
+      {hash === "#/kit" ? (
+        <Kit />
+      ) : (
+        <main className="flex h-full items-center justify-center">
+          <h1 className="text-title font-medium text-ink">Comet</h1>
+        </main>
+      )}
+      <Toaster />
+    </TooltipProvider>
   );
 }

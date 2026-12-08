@@ -1,10 +1,20 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import App from "./App";
 
 describe("App", () => {
-  it("renders the Comet placeholder", () => {
+  afterEach(() => {
+    window.location.hash = "";
+  });
+
+  it("renders the Comet shell", () => {
     render(<App />);
     expect(screen.getByRole("heading", { name: "Comet" })).toBeInTheDocument();
+  });
+
+  it("renders the component kit at #/kit", () => {
+    window.location.hash = "#/kit";
+    render(<App />);
+    expect(screen.getByRole("heading", { name: "Comet components" })).toBeInTheDocument();
   });
 });
