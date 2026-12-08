@@ -237,7 +237,7 @@ function ClientSteps({ configured, typed }: { configured: boolean; typed: boolea
       <ChecklistStep
         n={4}
         state={state(4)}
-        title="Paste the client ID and secret"
+        title="Load its JSON file, or paste the ID and secret"
         detail="Then sign in with Google. Comet only asks for Gmail access."
       />
     </div>
