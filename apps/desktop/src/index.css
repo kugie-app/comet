@@ -2,3 +2,18 @@
 @import "@comet/tokens/theme.css";
 
 @source "../../../packages/ui/src";
+
+/*
+ * Layout rule from Paper: the body column is 680 wide and its left edge lines up with the
+ * "Inbox" tab text. The column centres in wide windows and never starts left of 300px, so the
+ * title bar (traffic lights, 184px account chip, tabs) always fits before it.
+ */
+:root {
+  --col-left: max(300px, calc((100vw - 680px) / 2));
+  --col-width: min(680px, calc(100vw - var(--col-left) - 40px));
+}
+
+.column {
+  margin-left: var(--col-left);
+  width: var(--col-width);
+}

@@ -16,6 +16,7 @@ type Commands = {
   thread_get: { args: { account: string; id: string }; result: ThreadDetail };
   threads_act: { args: { threads: ThreadRef[]; action: Action }; result: null };
   sync_now: { args: Record<string, never>; result: null };
+  cache_stats: { args: Record<string, never>; result: { messages: number } };
 };
 
 export type CommandName = keyof Commands;

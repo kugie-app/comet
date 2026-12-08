@@ -132,6 +132,7 @@ const handlers: Handlers = {
     return null;
   },
   sync_now: () => null,
+  cache_stats: () => ({ messages: empty ? 0 : 12_408 }),
 };
 
 export async function fixtureCall<C extends CommandName>(cmd: C, args: Args<C>): Promise<Result<C>> {
