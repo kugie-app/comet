@@ -187,6 +187,15 @@ pub struct Snooze {
     pub until: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PendingOp {
+    pub id: i64,
+    pub account_id: String,
+    pub thread_id: String,
+    pub op: serde_json::Value,
+    pub attempts: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchHit {
@@ -200,7 +209,7 @@ pub struct SearchHit {
 }
 
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!("schema.sql"))])
+    Migrations::new(vec![M::up(include_str!("schema.sql")), M::up(include_str!("migration_2.sql"))])
 }
 
 pub struct Store {
@@ -832,6 +841,58 @@ impl Store {
             params![account_id, thread_id],
         )?;
         Ok(())
+    }
+
+    // ---- pending Gmail operations ----------------------------------------------------------
+
+    pub fn add_pending_op(&self, account_id: &str, thread_id: &str, op: &serde_json::Value) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO pending_ops (account_id, thread_id, op, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![account_id, thread_id, op.to_string(), now_ms()],
+        )?;
+        Ok(())
+    }
+
+    pub fn pending_ops(&self, account_id: &str) -> Result<Vec<PendingOp>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, account_id, thread_id, op, attempts FROM pending_ops WHERE account_id = ?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map([account_id], |r| {
+            let op: String = r.get(3)?;
+            Ok(PendingOp {
+                id: r.get(0)?,
+                account_id: r.get(1)?,
+                thread_id: r.get(2)?,
+                op: serde_json::from_str(&op).unwrap_or_default(),
+                attempts: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn finish_pending_op(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM pending_ops WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn bump_pending_op(&self, id: i64) -> Result<()> {
+        self.conn.execute("UPDATE pending_ops SET attempts = attempts + 1 WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Ids of cached messages, to skip refetching during a full sync.
+    pub fn message_ids(&self, account_id: &str) -> Result<std::collections::HashSet<String>> {
+        let mut stmt = self.conn.prepare("SELECT id FROM messages WHERE account_id = ?1")?;
+        let rows = stmt.query_map([account_id], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn unread_conversations(&self) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM threads WHERE in_inbox = 1 AND unread = 1 AND kind = 'person'",
+            [],
+            |r| r.get(0),
+        )?)
     }
 
     // ---- AI usage -----------------------------------------------------------------------------

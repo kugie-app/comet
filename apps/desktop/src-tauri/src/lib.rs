@@ -1,8 +1,13 @@
 mod accounts;
 mod error;
+mod mail;
+mod sort;
 mod state;
+mod sync;
 
-use tauri::Manager;
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{Emitter, Manager};
 
 pub use state::AppState;
 
@@ -13,8 +18,21 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let state = AppState::new(&dir.join("comet.db"))?;
+            let state = Arc::new(AppState::new(&dir.join("comet.db"))?);
+            let handle = app.handle().clone();
+            let emit: sync::Emit = Arc::new(move |event, payload| {
+                let _ = handle.emit(event, payload);
+            });
+            let sync = Arc::new(sync::Syncer::new(state.clone(), emit));
             app.manage(state);
+            app.manage(sync.clone());
+            // Background sync: once at launch, then every 60 seconds. The UI also asks on focus.
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    sync.sync_all().await;
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -24,6 +42,10 @@ pub fn run() {
             accounts::account_connect,
             accounts::account_disconnect,
             accounts::account_rename,
+            mail::threads_list,
+            mail::thread_get,
+            mail::threads_act,
+            mail::sync_now,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -31,3 +53,5 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod sync_tests;

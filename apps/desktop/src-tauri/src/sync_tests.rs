@@ -1,0 +1,189 @@
+use std::sync::{Arc, Mutex};
+
+use comet_gmail::api::encode_raw;
+use comet_gmail::mime::{self, Outgoing};
+use comet_store::{Account, Addr, View};
+use serde_json::{Value, json};
+use wiremock::matchers::{method, path, path_regex, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::mail::Action;
+use crate::sync::{Emit, Syncer};
+use crate::tests::fake_google;
+
+const ME: &str = "you@kugie.app";
+
+fn raw_json(id: &str, thread: &str, from: &str, subject: &str, labels: &[&str]) -> Value {
+    let bytes = mime::build(&Outgoing {
+        from: Addr { name: from.split('@').next().unwrap().into(), email: from.into() },
+        to: vec![Addr { name: String::new(), email: ME.into() }],
+        subject: subject.into(),
+        text: format!("{subject} body"),
+        html: format!("<p>{subject} body</p>"),
+        ..Default::default()
+    })
+    .unwrap();
+    json!({ "id": id, "threadId": thread, "labelIds": labels, "snippet": subject, "internalDate": "1765180800000", "raw": encode_raw(&bytes) })
+}
+
+async fn setup() -> (MockServer, Arc<Syncer>, Arc<Mutex<Vec<String>>>) {
+    let (server, state, _secrets) = fake_google().await;
+    state.auth.store_refresh_token(ME, "rt").unwrap();
+    state.store().upsert_account(&Account::new(ME, 0)).unwrap();
+    Mock::given(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"access_token": "at", "expires_in": 3599})))
+        .mount(&server)
+        .await;
+    let events = Arc::new(Mutex::new(vec![]));
+    let log = events.clone();
+    let emit: Emit = Arc::new(move |e, _| log.lock().unwrap().push(e.to_string()));
+    (server, Arc::new(Syncer::new(Arc::new(state), emit)), events)
+}
+
+async fn mount_profile(server: &MockServer, history: &str) {
+    Mock::given(path("/gmail/profile"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"emailAddress": ME, "historyId": history})))
+        .mount(server)
+        .await;
+}
+
+async fn mount_message(server: &MockServer, v: Value) {
+    Mock::given(method("GET"))
+        .and(path(format!("/gmail/messages/{}", v["id"].as_str().unwrap())))
+        .and(query_param("format", "raw"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(v))
+        .mount(server)
+        .await;
+}
+
+async fn mount_full_sync(server: &MockServer) {
+    mount_profile(server, "100").await;
+    Mock::given(path("/gmail/messages"))
+        .and(query_param("q", "in:inbox"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"messages": [{"id": "m1", "threadId": "t1"}, {"id": "m2", "threadId": "t2"}]}),
+        ))
+        .mount(server)
+        .await;
+    Mock::given(path("/gmail/messages"))
+        .and(query_param("q", "is:starred"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"messages": [{"id": "m2", "threadId": "t2"}]})))
+        .mount(server)
+        .await;
+    Mock::given(path("/gmail/messages"))
+        .and(query_param("q", "newer_than:90d -in:inbox"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"resultSizeEstimate": 0})))
+        .mount(server)
+        .await;
+    mount_message(server, raw_json("m1", "t1", "ayu@lumen.example", "Contract draft", &["INBOX", "UNREAD"])).await;
+    mount_message(server, raw_json("m2", "t2", "bima@lumen.example", "Offsite", &["INBOX", "STARRED"])).await;
+}
+
+#[tokio::test]
+async fn first_sync_fetches_everything_in_scope_once() {
+    let (server, sync, events) = setup().await;
+    mount_full_sync(&server).await;
+    sync.incremental_sync(ME).await.unwrap(); // no cursor yet: does a full sync
+    let store = sync.state.store();
+    assert_eq!(store.threads(View::Inbox, None).unwrap().len(), 2);
+    assert_eq!(store.threads(View::Starred, None).unwrap().len(), 1);
+    let a = store.account(ME).unwrap().unwrap();
+    assert_eq!((a.history_id.as_deref(), a.sync_state.as_str()), (Some("100"), "ready"));
+    drop(store);
+    let gets = server.received_requests().await.unwrap().iter().filter(|r| r.url.path().starts_with("/gmail/messages/m")).count();
+    assert_eq!(gets, 2, "m2 is listed twice but fetched once");
+    assert!(events.lock().unwrap().contains(&"sync-progress".to_string()));
+}
+
+#[tokio::test]
+async fn history_adds_relabels_and_deletes() {
+    let (server, sync, _) = setup().await;
+    mount_full_sync(&server).await;
+    sync.full_sync(ME).await.unwrap();
+    Mock::given(path("/gmail/history"))
+        .and(query_param("startHistoryId", "100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "historyId": "120",
+            "history": [
+                {"messagesAdded": [{"message": {"id": "m3", "threadId": "t1", "labelIds": ["INBOX"]}}]},
+                {"labelsRemoved": [{"message": {"id": "m1", "threadId": "t1"}, "labelIds": ["UNREAD"]}]},
+                {"messagesDeleted": [{"message": {"id": "m2", "threadId": "t2"}}]}
+            ]
+        })))
+        .mount(&server)
+        .await;
+    mount_message(&server, raw_json("m3", "t1", "ayu@lumen.example", "Re: Contract draft", &["INBOX"])).await;
+    Mock::given(path("/gmail/messages/m1"))
+        .and(query_param("format", "minimal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "m1", "threadId": "t1", "labelIds": ["INBOX"]})))
+        .mount(&server)
+        .await;
+    sync.incremental_sync(ME).await.unwrap();
+    let store = sync.state.store();
+    let inbox = store.threads(View::Inbox, None).unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert_eq!((inbox[0].message_count, inbox[0].unread), (2, false));
+    assert_eq!(store.account(ME).unwrap().unwrap().history_id.as_deref(), Some("120"));
+}
+
+#[tokio::test]
+async fn expired_history_falls_back_to_a_full_sync() {
+    let (server, sync, _) = setup().await;
+    mount_full_sync(&server).await;
+    sync.state.store().set_history_id(ME, "1").unwrap();
+    Mock::given(path("/gmail/history"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({"error": {"message": "not found"}})))
+        .mount(&server)
+        .await;
+    sync.incremental_sync(ME).await.unwrap();
+    assert_eq!(sync.state.store().threads(View::Inbox, None).unwrap().len(), 2);
+    assert_eq!(sync.state.store().account(ME).unwrap().unwrap().history_id.as_deref(), Some("100"));
+}
+
+#[tokio::test]
+async fn actions_apply_locally_and_reach_gmail() {
+    let (server, sync, _) = setup().await;
+    mount_full_sync(&server).await;
+    sync.full_sync(ME).await.unwrap();
+    Mock::given(method("POST"))
+        .and(path_regex("^/gmail/threads/t1/modify$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "t1"})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    sync.apply(ME, &["t1".into()], Action::Archive.op()).await.unwrap();
+    assert_eq!(sync.state.store().threads(View::Inbox, None).unwrap().len(), 1);
+    assert!(sync.state.store().pending_ops(ME).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn offline_actions_wait_in_the_queue() {
+    let (server, sync, _) = setup().await;
+    mount_full_sync(&server).await;
+    sync.full_sync(ME).await.unwrap();
+    Mock::given(method("POST"))
+        .and(path_regex("^/gmail/threads/.*/trash$"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    sync.apply(ME, &["t2".into()], Action::Trash.op()).await.unwrap();
+    // Gone from the inbox right away, still queued for Gmail.
+    assert_eq!(sync.state.store().threads(View::Inbox, None).unwrap().len(), 1);
+    assert_eq!(sync.state.store().pending_ops(ME).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_revoked_account_is_marked_with_an_error() {
+    let (server, state, _) = fake_google().await;
+    state.auth.store_refresh_token(ME, "rt").unwrap();
+    state.store().upsert_account(&Account::new(ME, 0)).unwrap();
+    Mock::given(path("/token"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({"error": "invalid_grant"})))
+        .mount(&server)
+        .await;
+    let sync = Syncer::new(Arc::new(state), Arc::new(|_, _| {}));
+    sync.sync_account(ME).await;
+    let a = sync.state.store().account(ME).unwrap().unwrap();
+    assert_eq!(a.sync_state, "error");
+    assert!(a.sync_error.unwrap().contains("revoked"));
+}

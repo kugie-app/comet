@@ -3,11 +3,13 @@
 use comet_gmail::oauth::{self, AccessToken, Loopback, OAuthClient};
 use comet_store::Account;
 use serde::Serialize;
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::error::{CmdError, CmdResult};
 use crate::state::AppState;
+use crate::sync::Syncer;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,13 +28,13 @@ pub fn elide(client_id: &str) -> String {
 }
 
 #[tauri::command]
-pub fn oauth_client_status(state: State<'_, AppState>) -> ClientStatus {
+pub fn oauth_client_status(state: State<'_, Arc<AppState>>) -> ClientStatus {
     let c = state.auth.client();
     ClientStatus { configured: c.is_some(), client_id_hint: c.map(|c| elide(&c.client_id)) }
 }
 
 #[tauri::command]
-pub fn oauth_client_set(state: State<'_, AppState>, client_id: String, client_secret: String) -> CmdResult<ClientStatus> {
+pub fn oauth_client_set(state: State<'_, Arc<AppState>>, client_id: String, client_secret: String) -> CmdResult<ClientStatus> {
     let client = OAuthClient { client_id: client_id.trim().into(), client_secret: client_secret.trim().into() };
     client.validate().map_err(CmdError::invalid)?;
     state.auth.set_client(&client)?;
@@ -40,7 +42,7 @@ pub fn oauth_client_set(state: State<'_, AppState>, client_id: String, client_se
 }
 
 #[tauri::command]
-pub fn accounts_list(state: State<'_, AppState>) -> CmdResult<Vec<Account>> {
+pub fn accounts_list(state: State<'_, Arc<AppState>>) -> CmdResult<Vec<Account>> {
     Ok(state.store().accounts()?)
 }
 
@@ -83,16 +85,24 @@ pub async fn connect(state: &AppState, open: impl FnOnce(&str) -> Result<(), Str
 }
 
 #[tauri::command]
-pub async fn account_connect(app: AppHandle, state: State<'_, AppState>, login_hint: Option<String>) -> CmdResult<Account> {
+pub async fn account_connect(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    sync: State<'_, Arc<Syncer>>,
+    login_hint: Option<String>,
+) -> CmdResult<Account> {
     use tauri_plugin_opener::OpenerExt;
     let opener = app.clone();
     let account = connect(&state, move |url| opener.opener().open_url(url, None::<&str>).map_err(|e| e.to_string()), login_hint).await?;
     let _ = app.emit("accounts-changed", ());
+    let sync = sync.inner().clone();
+    let id = account.id.clone();
+    tauri::async_runtime::spawn(async move { sync.sync_account(&id).await });
     Ok(account)
 }
 
 #[tauri::command]
-pub async fn account_disconnect(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
+pub async fn account_disconnect(app: AppHandle, state: State<'_, Arc<AppState>>, id: String) -> CmdResult<()> {
     state.auth.forget(&id).await?;
     state.store().delete_account(&id)?;
     let _ = app.emit("accounts-changed", ());
@@ -100,7 +110,7 @@ pub async fn account_disconnect(app: AppHandle, state: State<'_, AppState>, id: 
 }
 
 #[tauri::command]
-pub fn account_rename(app: AppHandle, state: State<'_, AppState>, id: String, name: String) -> CmdResult<()> {
+pub fn account_rename(app: AppHandle, state: State<'_, Arc<AppState>>, id: String, name: String) -> CmdResult<()> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 24 {
         return Err(CmdError::invalid("Use 1 to 24 characters"));
