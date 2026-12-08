@@ -38,6 +38,7 @@ impl OAuthClient {
 pub struct Endpoints {
     pub auth: String,
     pub token: String,
+    pub revoke: String,
 }
 
 impl Default for Endpoints {
@@ -45,6 +46,7 @@ impl Default for Endpoints {
         Endpoints {
             auth: "https://accounts.google.com/o/oauth2/v2/auth".into(),
             token: "https://oauth2.googleapis.com/token".into(),
+            revoke: "https://oauth2.googleapis.com/revoke".into(),
         }
     }
 }
@@ -192,6 +194,21 @@ pub async fn refresh(
         .send()
         .await?;
     token_result(resp).await
+}
+
+/// Revokes a token at Google, which signs Comet out of the account everywhere. A token Google
+/// no longer knows counts as revoked.
+pub async fn revoke(http: &reqwest::Client, ep: &Endpoints, token: &str) -> Result<(), Error> {
+    let resp = http.post(&ep.revoke).form(&[("token", token)]).send().await?;
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body = resp.text().await.unwrap_or_default();
+    if status.as_u16() == 400 && body.contains("invalid_token") {
+        return Ok(());
+    }
+    Err(Error::OAuth(format!("Google didn't revoke the token ({status})")))
 }
 
 async fn token_result(resp: reqwest::Response) -> Result<TokenResponse, Error> {

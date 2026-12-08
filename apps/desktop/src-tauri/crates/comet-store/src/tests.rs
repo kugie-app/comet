@@ -189,3 +189,42 @@ fn contacts_put_people_you_wrote_to_first() {
     assert_eq!(found.iter().map(|a| a.email.as_str()).collect::<Vec<_>>(), ["dana@lim.example", "daniel@okafor.example"]);
     assert_eq!(found[1].name, "Daniel Okafor");
 }
+
+#[test]
+fn accounts_reorder_recolour_and_report_their_cache() {
+    let s = store();
+    s.upsert_account(&Account::new("you@gmail.com", 1)).unwrap();
+    s.upsert_account(&Account::new("you@studio.example", 2)).unwrap();
+    s.make_default_account("you@studio.example").unwrap();
+    let order: Vec<_> = s.accounts().unwrap().into_iter().map(|a| a.id).collect();
+    assert_eq!(order, ["you@studio.example", "you@kugie.app", "you@gmail.com"]);
+    s.set_account_color("you@gmail.com", 3).unwrap();
+    assert_eq!(s.account("you@gmail.com").unwrap().unwrap().color, 3);
+
+    s.upsert_message(&msg("m1", "t1", "ayu@lumen.id", &["INBOX"], 1000)).unwrap();
+    let stats = s.account_stats("you@kugie.app").unwrap();
+    assert_eq!(stats.messages, 1);
+    assert!(stats.bytes > 512);
+    assert_eq!(s.account_stats("you@gmail.com").unwrap().messages, 0);
+
+    s.set_history_id("you@kugie.app", "42").unwrap();
+    s.reset_history("you@kugie.app").unwrap();
+    assert!(s.account("you@kugie.app").unwrap().unwrap().history_id.is_none());
+
+    s.add_outbox(&OutboxItem {
+        id: "o1".into(),
+        account_id: "you@kugie.app".into(),
+        send_at: 5000,
+        raw: vec![],
+        thread_id: None,
+        draft_id: None,
+        summary: "To Mira: Offsite".into(),
+        state: "scheduled".into(),
+        error: None,
+        draft: None,
+    })
+    .unwrap();
+    assert_eq!(s.scheduled_outbox_for("you@kugie.app").unwrap().len(), 1);
+    s.delete_account("you@kugie.app").unwrap();
+    assert!(s.outbox_item("o1").unwrap().is_none(), "scheduled sends go with the account");
+}

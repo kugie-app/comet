@@ -2,7 +2,7 @@ import type { ChipAccount, StackKind } from "@comet/ui";
 import { stackMeta, toast } from "@comet/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, inTauri, listen } from "../lib/ipc";
-import type { Draft, OutboxFailed, OutboxSent, Thread, ThreadRef } from "../lib/types";
+import type { Account, Draft, OutboxFailed, OutboxSent, Thread, ThreadRef } from "../lib/types";
 import { undo } from "./actions";
 import { CheatSheet } from "./CheatSheet";
 import { CommandMenu } from "./CommandMenu";
@@ -18,6 +18,10 @@ import { ComposerDialog } from "./compose/Composer";
 import { emptyDraft } from "./compose/draft";
 import { ThreadScreen } from "./ThreadScreen";
 import { TitleBar } from "./TitleBar";
+import { AccountMenu } from "./accounts/AccountMenu";
+import { AddAccountDialog } from "./accounts/AddAccount";
+import { DisconnectDialog } from "./accounts/Disconnect";
+import { Settings, type SettingsSection } from "./settings/Settings";
 
 export type ListRoute = { name: "inbox" } | { name: "stack"; kind: StackKind } | { name: "search"; query: string };
 export type Route = ListRoute | { name: "thread"; ref: ThreadRef; list: ThreadRef[]; back: ListRoute };
@@ -69,6 +73,13 @@ function fixtureDraft(): Draft | null {
 }
 
 const refOf = (t: Thread): ThreadRef => ({ account: t.accountId, id: t.id });
+
+/** Fixture mode only: `?settings=<section>`, `?add=wait`, `?chipmenu=1` and `?disconnect=<id>` open those screens. */
+const fixture = (k: string) => (inTauri ? null : new URLSearchParams(window.location.search).get(k));
+function initialSettings(): SettingsSection | null {
+  if (fixture("disconnect")) return "accounts";
+  return (fixture("settings") as SettingsSection | null) ?? null;
+}
 
 const SEARCH_HINTS: Hint[] = [
   { keys: ["J", "K"], label: "move" },
@@ -133,6 +144,20 @@ export function Shell() {
   const fixtureMenu = inTauri ? null : new URLSearchParams(window.location.search).get("menu");
   const [menu, setMenu] = useState(fixtureMenu !== null);
   const [sheet, setSheet] = useState(false);
+  const [settings, setSettings] = useState<SettingsSection | null>(initialSettings);
+  const [chipMenu, setChipMenu] = useState(fixture("chipmenu") !== null);
+  const [adding, setAdding] = useState<{ loginHint: string | null } | null>(fixture("add") ? { loginHint: null } : null);
+  const [disconnecting, setDisconnecting] = useState<Account | null>(null);
+  const fixtureDisconnect = fixture("disconnect");
+  useEffect(() => {
+    if (fixtureDisconnect && accounts) setDisconnecting(accounts.find((a) => a.id === fixtureDisconnect) ?? null);
+  }, [fixtureDisconnect, accounts]);
+  // An account that is gone can't stay pinned or followed.
+  useEffect(() => {
+    if (!accounts) return;
+    if (pinnedId && !accounts.some((a) => a.id === pinnedId)) setPinnedId(null);
+    if (following && !accounts.some((a) => a.id === following)) setFollowing(null);
+  }, [accounts, pinnedId, following]);
   // Reminding an open conversation takes you back to the list it came from.
   const remind = useRemind(() => setRoute((r) => (r.name === "thread" ? r.back : r)));
 
@@ -165,11 +190,12 @@ export function Shell() {
     "g s": goStarred,
     c: newMessage,
     "ctrl+0": () => setPinnedId(null),
+    "mod+,": () => setSettings("general"),
   };
   for (const a of accounts ?? []) {
     if (a.position < 9) globalKeys[`ctrl+${a.position + 1}`] = () => setPinnedId(a.id);
   }
-  useKeys(globalKeys);
+  useKeys(globalKeys, settings === null);
 
   const openThread = useCallback(
     (ref: ThreadRef, list: ThreadRef[]) =>
@@ -213,7 +239,10 @@ export function Shell() {
           run: () => setRoute({ name: "stack", kind: k }),
         }),
       ),
-      { id: "shortcuts", group: "Go to", label: "Keyboard shortcuts", icon: "settings", shortcut: "?", run: () => setSheet(true) },
+      { id: "shortcuts", group: "Go to", label: "Keyboard shortcuts", icon: "keyboard", shortcut: "?", run: () => setSheet(true) },
+      { id: "settings", group: "Go to", label: "Settings", icon: "settings", shortcut: "⌘,", run: () => setSettings("general") },
+      { id: "acc-add", group: "Accounts", label: "Add Gmail account", icon: "plus", run: () => setAdding({ loginHint: null }) },
+      { id: "acc-manage", group: "Accounts", label: "Manage accounts", icon: "user", run: () => setSettings("accounts") },
       { id: "acc-all", group: "Accounts", label: "Show all accounts", icon: "inbox", shortcut: "⌃0", run: () => setPinnedId(null) },
       ...(accounts ?? []).map(
         (a): Command => ({
@@ -231,13 +260,53 @@ export function Shell() {
   const listCrumb = (r: ListRoute) =>
     r.name === "stack" ? stackMeta[r.kind].label : r.name === "search" ? "Search" : tab === "starred" ? "Starred" : "Inbox";
 
+  const accountDialogs = (
+    <>
+      {adding && accounts && (
+        <AddAccountDialog open accounts={accounts} loginHint={adding.loginHint} onOpenChange={(o) => !o && setAdding(null)} />
+      )}
+      <DisconnectDialog
+        account={disconnecting}
+        onClose={() => setDisconnecting(null)}
+        onAddBack={(email) => setAdding({ loginHint: email })}
+      />
+    </>
+  );
+
+  if (settings) {
+    return (
+      <div className="flex h-full flex-col bg-panel">
+        <Settings
+          section={settings}
+          onSection={setSettings}
+          onBack={() => setSettings(null)}
+          accounts={accounts ?? []}
+          onAddAccount={() => setAdding({ loginHint: null })}
+          onDisconnect={setDisconnecting}
+        />
+        {accountDialogs}
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full flex-col bg-panel">
       <TitleBar
         accounts={chipAccounts}
         current={current}
         pinned={pinned}
-        onChip={() => setPinnedId(pinned ? null : (current?.id ?? null))}
+        chipSlot={(chip) => (
+          <AccountMenu
+            chip={chip}
+            accounts={accounts ?? []}
+            pinnedId={pinnedId}
+            onPin={setPinnedId}
+            onAdd={() => setAdding({ loginHint: null })}
+            onManage={() => setSettings("accounts")}
+            open={chipMenu}
+            onOpenChange={setChipMenu}
+          />
+        )}
         tab={tab}
         inboxCount={tab === "inbox" ? people.length : 0}
         onTab={(t) => {
@@ -308,6 +377,7 @@ export function Shell() {
         }}
       />
       <CheatSheet open={sheet} onOpenChange={setSheet} />
+      {accountDialogs}
       {remind.element}
       {composing && accounts && (
         <ComposerDialog

@@ -8,9 +8,12 @@ export const fixtureEvents = new EventTarget();
 
 const params = new URLSearchParams(window.location.search);
 /** ?fixture=empty starts with no client and no accounts (first launch). */
-const empty = params.get("fixture") === "empty";
+const startEmpty = params.get("fixture") === "empty";
 
-function fresh() {
+/** Tests run the slow fixture steps (sign-in, first sync) almost instantly. */
+const FAST = import.meta.env.MODE === "test";
+
+function fresh(empty = startEmpty) {
   const mail = empty ? { threads: [], messages: [] } : buildFixtureMail(FIXTURE_NOW);
   return {
     threads: mail.threads as Thread[],
@@ -28,13 +31,15 @@ function fresh() {
 const db = fresh();
 
 /** Tests: start every test from the same mailbox. */
-export function resetFixtures() {
-  Object.assign(db, fresh());
+export function resetFixtures(opts: { empty?: boolean } = {}) {
+  Object.assign(db, fresh(opts.empty ?? startEmpty));
   allowedImages.clear();
   settings.clear();
   reminders.clear();
   for (const o of outbox.values()) clearTimeout(o.timer);
   outbox.clear();
+  removed.clear();
+  removedThreads.clear();
 }
 
 function account(id: string, name: string, color: number, position: number): Account {
@@ -50,6 +55,18 @@ function account(id: string, name: string, color: number, position: number): Acc
     syncError: null,
   };
 }
+
+/** Message counts shown in Settings › Accounts, as Paper shows them. */
+const MESSAGE_COUNTS: Record<string, number> = { "you@kugie.app": 9212, "you@gmail.com": 4880 };
+
+function stats(id: string) {
+  const messages = MESSAGE_COUNTS[id] ?? db.threads.filter((t) => t.accountId === id).length;
+  return { messages, bytes: Math.round(messages * 67_000) };
+}
+
+let connectCancel: (() => void) | null = null;
+const removed = new Map<string, Account>();
+const removedThreads = new Map<string, Thread[]>();
 
 const allowedImages = new Set<string>();
 const settings = new Map<string, string>();
@@ -118,19 +135,89 @@ const handlers: Handlers = {
     return { configured: true, clientIdHint: db.client };
   },
   accounts_list: () => db.accounts,
-  account_connect: async () => {
-    await delay(1200);
+  account_connect: async ({ loginHint }) => {
+    const url =
+      "https://accounts.google.com/o/oauth2/v2/auth?client_id=48210937-k2v8q9q3e.apps.googleusercontent.com&redirect_uri=http%3A%2F%2F127.0.0.1%3A53682&response_type=code&scope=gmail.modify&state=fixture";
+    emit("oauth-started", { url });
+    // ?add=wait holds the browser step open for screenshots, until Cancel.
+    const hold = params.get("add") === "wait";
+    const cancelled = await new Promise<boolean>((resolve) => {
+      connectCancel = () => resolve(true);
+      if (!hold) setTimeout(() => resolve(false), FAST ? 20 : 1200);
+    });
+    connectCancel = null;
+    if (cancelled) throw { kind: "cancelled", message: "Cancelled" };
     const n = db.accounts.length;
-    const id = n === 0 ? "you@kugie.app" : n === 1 ? "you@gmail.com" : `you${n}@studio.example`;
-    const a = account(id, n === 0 ? "Work" : n === 1 ? "Personal" : "Studio", (n % 3) + 1, n);
+    const back = loginHint ? removed.get(loginHint) : undefined;
+    if (back) {
+      db.accounts.push({ ...back, position: n });
+      db.threads.push(...(removedThreads.get(back.id) ?? []));
+      removed.delete(back.id);
+      emit("accounts-changed");
+      emit("mail-changed");
+      return back;
+    }
+    const id = n === 0 ? "you@kugie.app" : n === 1 ? "you@gmail.com" : n === 2 ? "you@studio.example" : `you${n}@studio.example`;
+    const a: Account = { ...account(id, id.endsWith("@gmail.com") ? "Personal" : "Work", (n % 3) + 1, n), syncState: "initial" };
     db.accounts.push(a);
     emit("accounts-changed");
+    // A first sync, newest first, as Rust reports it.
+    const total = 8930;
+    let done = 1204;
+    const tick = () => {
+      emit("sync-progress", { accountId: id, done, total });
+      if (done >= total) {
+        a.syncState = "ready";
+        emit("accounts-changed");
+        return;
+      }
+      done = FAST ? total : Math.min(total, done + 900);
+      setTimeout(tick, FAST ? 10 : 1500);
+    };
+    tick();
     return a;
   },
+  account_connect_cancel: () => {
+    connectCancel?.();
+    return null;
+  },
+  account_disconnect_preview: ({ id }) => ({
+    ...stats(id),
+    scheduled: id === "you@gmail.com" ? [{ summary: "To Mira: Offsite dates", sendAt: FIXTURE_NOW + 3 * 86_400_000 - 72 * 60_000 }] : [],
+  }),
   account_disconnect: ({ id }) => {
-    db.accounts = db.accounts.filter((a) => a.id !== id);
+    const a = db.accounts.find((x) => x.id === id);
+    const bytes = stats(id).bytes;
+    if (a) removed.set(id, a);
+    removedThreads.set(id, db.threads.filter((t) => t.accountId === id));
+    db.accounts = db.accounts.filter((x) => x.id !== id).map((x, i) => ({ ...x, position: i }));
     db.threads = db.threads.filter((t) => t.accountId !== id);
     emit("accounts-changed");
+    emit("mail-changed");
+    return { bytes, revoked: true };
+  },
+  account_set_color: ({ id, color }) => {
+    const a = db.accounts.find((x) => x.id === id);
+    if (a) a.color = color;
+    emit("accounts-changed");
+    return null;
+  },
+  account_make_default: ({ id }) => {
+    const a = db.accounts.find((x) => x.id === id);
+    if (a) db.accounts = [a, ...db.accounts.filter((x) => x !== a)].map((x, i) => ({ ...x, position: i }));
+    emit("accounts-changed");
+    return null;
+  },
+  account_stats: ({ id }) => stats(id),
+  account_resync: ({ id }) => {
+    const a = db.accounts.find((x) => x.id === id);
+    if (a) a.syncState = "initial";
+    emit("accounts-changed");
+    setTimeout(() => {
+      if (a) a.syncState = "ready";
+      if (a) a.syncedAt = Date.now();
+      emit("accounts-changed");
+    }, 1500);
     return null;
   },
   account_rename: ({ id, name }) => {
@@ -161,7 +248,7 @@ const handlers: Handlers = {
     return null;
   },
   sync_now: () => null,
-  cache_stats: () => ({ messages: empty ? 0 : 12_408 }),
+  cache_stats: () => ({ messages: db.accounts.length === 0 ? 0 : 12_408 }),
   message_inline_images: () => ({}),
   attachment_open: async ({ mode }) => {
     await delay(200);
