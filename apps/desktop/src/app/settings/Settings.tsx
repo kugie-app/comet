@@ -305,14 +305,25 @@ function GeneralPane() {
   const [client, setClient] = useState<ClientStatus | null>(null);
   const [changing, setChanging] = useState(false);
   const [notices, setNotices] = useState<{ sendLater: boolean; remind: boolean } | null>(null);
+  const [alerts, setAlerts] = useState<{ people: boolean; badge: boolean }>({ people: true, badge: true });
 
   useEffect(() => {
     call("oauth_client_status").then(setClient, () => {});
+    Promise.all([call("setting_get", { key: "notify.people" }), call("setting_get", { key: "notify.badge" })]).then(
+      ([p, b]) => setAlerts({ people: p !== "false", badge: b !== "false" }),
+      () => {},
+    );
     Promise.all([call("setting_get", { key: "notice.sendLater" }), call("setting_get", { key: "notice.remind" })]).then(
       ([s, r]) => setNotices({ sendLater: s !== "dismissed", remind: r !== "dismissed" }),
       () => setNotices({ sendLater: true, remind: true }),
     );
   }, []);
+
+  const setAlert = (key: "people" | "badge", on: boolean) => {
+    setAlerts((a) => ({ ...a, [key]: on }));
+    // The badge redraws on the next mail change; a sync makes one now.
+    void call("setting_set", { key: `notify.${key}`, value: on ? "true" : "false" }).then(() => call("sync_now"));
+  };
 
   const setNotice = (key: "sendLater" | "remind", on: boolean) => {
     setNotices((n) => (n ? { ...n, [key]: on } : n));
@@ -349,6 +360,25 @@ function GeneralPane() {
               </div>
             )}
           </div>
+        </section>
+        <section className="flex flex-col gap-2">
+          <h2 className="text-meta font-medium text-ink-faint">Notifications</h2>
+          <div className="flex flex-col rounded-panel border border-line bg-raised">
+            <ToggleRow
+              label="New mail from people"
+              detail="A notification for each new conversation. Stacks, receipts and robots stay quiet."
+              checked={alerts.people}
+              onChange={(on) => setAlert("people", on)}
+            />
+            <ToggleRow
+              label="Unread count on the Dock icon"
+              detail="Counts unread conversations from people in the inbox."
+              checked={alerts.badge}
+              onChange={(on) => setAlert("badge", on)}
+              last
+            />
+          </div>
+          <p className="px-0.5 text-meta text-ink-faint">Closing the window keeps Comet syncing in the background. ⌘Q quits.</p>
         </section>
         <section className="flex flex-col gap-2">
           <h2 className="text-meta font-medium text-ink-faint">Runs on this Mac</h2>

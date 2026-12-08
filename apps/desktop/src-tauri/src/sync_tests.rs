@@ -380,3 +380,23 @@ async fn gmail_search_fetches_older_mail_into_the_cache() {
     assert!(sync.state.store().has_message(ME, "m9").unwrap());
     assert!(!crate::search::local(&sync.state, "Invoice").unwrap().is_empty(), "now searchable offline");
 }
+
+#[tokio::test]
+async fn new_mail_from_people_notifies_but_a_first_sync_does_not() {
+    let (server, sync, events) = setup().await;
+    mount_full_sync(&server).await;
+    sync.incremental_sync(ME).await.unwrap();
+    assert!(!events.lock().unwrap().contains(&"people-mail".to_string()), "years of mail must not ring");
+
+    Mock::given(path("/gmail/history"))
+        .and(query_param("startHistoryId", "100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "historyId": "130",
+            "history": [{"messagesAdded": [{"message": {"id": "m9", "threadId": "t9", "labelIds": ["INBOX", "UNREAD"]}}]}]
+        })))
+        .mount(&server)
+        .await;
+    mount_message(&server, raw_json("m9", "t9", "rani@kusuma.example", "Coffee next week?", &["INBOX", "UNREAD"])).await;
+    sync.incremental_sync(ME).await.unwrap();
+    assert!(events.lock().unwrap().contains(&"people-mail".to_string()));
+}

@@ -1,6 +1,7 @@
 mod accounts;
 mod ai;
 mod compose;
+mod desktop;
 mod error;
 mod mail;
 mod reader;
@@ -21,14 +22,32 @@ pub use state::AppState;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let state = Arc::new(AppState::new(&dir.join("comet.db"))?);
             let handle = app.handle().clone();
+            let for_badge = state.clone();
             let emit: sync::Emit = Arc::new(move |event, payload| {
+                match event {
+                    "people-mail" => desktop_notify(&handle, &payload),
+                    "mail-changed" => desktop_badge(&handle, &for_badge),
+                    _ => {}
+                }
                 let _ = handle.emit(event, payload);
             });
+            desktop_badge(app.handle(), &state);
+            // Closing the window hides it; sync and send-later keep running until ⌘Q.
+            if let Some(window) = app.get_webview_window("main") {
+                let w = window.clone();
+                window.on_window_event(move |e| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                        api.prevent_close();
+                        let _ = w.hide();
+                    }
+                });
+            }
             let sync = Arc::new(sync::Syncer::new(state.clone(), emit));
             app.manage(state);
             app.manage(sync.clone());
@@ -97,8 +116,40 @@ pub fn run() {
             ai::ai_summary,
             ai::ai_usage,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Clicking the Dock icon brings the hidden window back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
+}
+
+/// Shows a macOS notification for each new conversation from a person.
+fn desktop_notify(app: &tauri::AppHandle, payload: &serde_json::Value) {
+    use tauri_plugin_notification::NotificationExt;
+    let Ok(mail) = serde_json::from_value::<Vec<desktop::NewMail>>(payload.clone()) else { return };
+    for (title, body) in desktop::notifications(&mail) {
+        let _ = app.notification().builder().title(title).body(body).show();
+    }
+}
+
+/// The Dock badge counts unread conversations from people in the inbox.
+fn desktop_badge(app: &tauri::AppHandle, state: &AppState) {
+    let count = {
+        let store = state.store();
+        if desktop::badge_on(&store) { store.unread_conversations().unwrap_or(0) } else { 0 }
+    };
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_badge_count(if count > 0 { Some(count) } else { None });
+    }
 }
 
 #[cfg(test)]
