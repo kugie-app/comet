@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
-import type { Account, ClientStatus } from "./types";
+import type { Account, Action, ClientStatus, Thread, ThreadDetail, ThreadRef, View } from "./types";
 
 /** True inside the Tauri app; false in a plain browser, where the fixture backend answers. */
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -12,6 +12,10 @@ type Commands = {
   account_connect: { args: { loginHint?: string | null }; result: Account };
   account_disconnect: { args: { id: string }; result: null };
   account_rename: { args: { id: string; name: string }; result: null };
+  threads_list: { args: { view: View; account?: string | null }; result: Thread[] };
+  thread_get: { args: { account: string; id: string }; result: ThreadDetail };
+  threads_act: { args: { threads: ThreadRef[]; action: Action }; result: null };
+  sync_now: { args: Record<string, never>; result: null };
 };
 
 export type CommandName = keyof Commands;
@@ -24,11 +28,12 @@ export async function call<C extends CommandName>(cmd: C, args?: Args<C>): Promi
   return fixtureCall(cmd, (args ?? {}) as Args<C>);
 }
 
-export type EventName = "accounts-changed";
+export type EventName = "accounts-changed" | "mail-changed" | "sync-progress";
 
-export async function listen(event: EventName, handler: () => void): Promise<() => void> {
-  if (inTauri) return tauriListen(event, handler);
+export async function listen<T = unknown>(event: EventName, handler: (payload: T) => void): Promise<() => void> {
+  if (inTauri) return tauriListen<T>(event, (e) => handler(e.payload));
   const { fixtureEvents } = await import("../fixtures/backend");
-  fixtureEvents.addEventListener(event, handler);
-  return () => fixtureEvents.removeEventListener(event, handler);
+  const h = (e: Event) => handler((e as CustomEvent<T>).detail);
+  fixtureEvents.addEventListener(event, h);
+  return () => fixtureEvents.removeEventListener(event, h);
 }

@@ -156,3 +156,16 @@ fn overrides_settings_and_usage_round_trip() {
     .unwrap();
     assert_eq!(s.ai_usage_since(0).unwrap().len(), 1);
 }
+
+#[test]
+fn pending_ops_queue_in_order() {
+    let s = store();
+    s.add_pending_op("you@kugie.app", "t1", &serde_json::json!({"remove": ["INBOX"]})).unwrap();
+    s.add_pending_op("you@kugie.app", "t2", &serde_json::json!({"trash": true})).unwrap();
+    let ops = s.pending_ops("you@kugie.app").unwrap();
+    assert_eq!(ops.iter().map(|o| o.thread_id.as_str()).collect::<Vec<_>>(), vec!["t1", "t2"]);
+    s.bump_pending_op(ops[0].id).unwrap();
+    s.finish_pending_op(ops[1].id).unwrap();
+    let ops = s.pending_ops("you@kugie.app").unwrap();
+    assert_eq!((ops.len(), ops[0].attempts), (1, 1));
+}

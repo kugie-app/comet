@@ -1,7 +1,8 @@
 // Browser fixture mode: answers IPC calls from memory so every screen can be developed and
 // screenshotted without Tauri, Google or the Keychain. Never used inside the app.
 import type { Args, CommandName, Result } from "../lib/ipc";
-import type { Account, ClientStatus } from "../lib/types";
+import type { Account, Action, ClientStatus, Thread } from "../lib/types";
+import { buildFixtureMail, FIXTURE_NOW } from "./mail";
 
 export const fixtureEvents = new EventTarget();
 
@@ -9,7 +10,11 @@ const params = new URLSearchParams(window.location.search);
 /** ?fixture=empty starts with no client and no accounts (first launch). */
 const empty = params.get("fixture") === "empty";
 
+const mail = empty ? { threads: [], messages: [] } : buildFixtureMail(FIXTURE_NOW);
+
 const db = {
+  threads: mail.threads as Thread[],
+  messages: mail.messages,
   client: (empty ? null : "4821…9q3e.apps.googleusercontent.com") as string | null,
   accounts: (empty
     ? []
@@ -33,8 +38,41 @@ function account(id: string, name: string, color: number, position: number): Acc
   };
 }
 
-function emit(name: string) {
-  fixtureEvents.dispatchEvent(new Event(name));
+function emit(name: string, detail?: unknown) {
+  fixtureEvents.dispatchEvent(new CustomEvent(name, { detail }));
+}
+
+function act(t: Thread, action: Action) {
+  const set = (k: "unread" | "starred" | "inInbox", v: boolean) => {
+    t[k] = v;
+  };
+  switch (action) {
+    case "archive":
+      set("inInbox", false);
+      set("unread", false);
+      break;
+    case "unarchive":
+      set("inInbox", true);
+      break;
+    case "star":
+      set("starred", true);
+      break;
+    case "unstar":
+      set("starred", false);
+      break;
+    case "trash":
+      set("inInbox", false);
+      break;
+    case "untrash":
+      set("inInbox", true);
+      break;
+    case "markRead":
+      set("unread", false);
+      break;
+    case "markUnread":
+      set("unread", true);
+      break;
+  }
 }
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -62,6 +100,7 @@ const handlers: Handlers = {
   },
   account_disconnect: ({ id }) => {
     db.accounts = db.accounts.filter((a) => a.id !== id);
+    db.threads = db.threads.filter((t) => t.accountId !== id);
     emit("accounts-changed");
     return null;
   },
@@ -71,6 +110,28 @@ const handlers: Handlers = {
     emit("accounts-changed");
     return null;
   },
+  threads_list: ({ view, account }) =>
+    db.threads
+      .filter((t) => (view === "inbox" ? t.inInbox : t.starred) && (!account || t.accountId === account))
+      .filter((t) => db.accounts.some((a) => a.id === t.accountId))
+      .sort((a, b) => b.lastDate - a.lastDate),
+  thread_get: ({ account, id }) => {
+    const thread = db.threads.find((t) => t.accountId === account && t.id === id);
+    if (!thread) throw { kind: "invalid", message: "This conversation is gone" };
+    return {
+      thread,
+      messages: db.messages.filter((m) => m.accountId === account && m.threadId === id),
+    };
+  },
+  threads_act: ({ threads, action }) => {
+    for (const r of threads) {
+      const t = db.threads.find((x) => x.accountId === r.account && x.id === r.id);
+      if (t) act(t, action);
+    }
+    emit("mail-changed");
+    return null;
+  },
+  sync_now: () => null,
 };
 
 export async function fixtureCall<C extends CommandName>(cmd: C, args: Args<C>): Promise<Result<C>> {
