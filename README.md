@@ -18,7 +18,7 @@ Comet runs locally on your Mac. You connect Gmail with **your own Google OAuth c
 - **Keyboard everything.** Superhuman-style keys (j/k, e, r/a/f, c, s, #, h, /), ⌘K for anything, ? for the cheat sheet.
 - **Offline.** Mail is cached in SQLite on your Mac; Gmail syncs every minute and on focus. Actions queue while you're offline.
 - **Stays out of the way.** Notifications only for new mail from people, an unread count on the Dock, and closing the window keeps syncing (⌘Q quits).
-- **Bring your own AI key, or none.** [OpenRouter](https://openrouter.ai) running [Jev 1.13](https://openrouter.ai/typesafe/jev-1.13) is the default, or any OpenAI-compatible endpoint. Settings › AI usage shows every token and what it cost.
+- **Bring your own AI key, or none.** [OpenRouter](https://openrouter.ai) is the default: [Jev 1.13](https://openrouter.ai/typesafe/jev-1.13) sorts and Claude Haiku 5.5 writes. Any OpenAI-compatible endpoint works too. Settings › AI usage shows every token and what it cost.
 
 ## Set up Gmail with your own Google client
 
@@ -38,8 +38,11 @@ Comet asks for `gmail.modify` (read, send, label, archive) only.
 
 Comet works fully without AI. To turn it on, add a key in onboarding or **Settings › AI**:
 
-- **OpenRouter** (recommended): make a key at [openrouter.ai/keys](https://openrouter.ai/keys). Comet uses `typesafe/jev-1.13` and records the cost OpenRouter reports for each call.
-- **Custom**: any OpenAI-compatible base URL (it calls `/chat/completions`) and model name.
+- **OpenRouter** (recommended): make a key at [openrouter.ai/keys](https://openrouter.ai/keys). One key runs both models, and Comet records the cost OpenRouter reports for each call.
+  - **Sorting** uses [Jev 1.13](https://openrouter.ai/typesafe/jev-1.13) (`typesafe/jev-1.13`). It is a *decisions* model: it picks a stack for each email through OpenRouter's `/api/alpha/decisions` and writes no prose.
+  - **Writing and summaries** use a chat model, `anthropic/claude-haiku-5.5` by default.
+  - Both can be changed in Settings › AI.
+- **Custom**: any OpenAI-compatible base URL and model names. Comet calls `/chat/completions`, or `/alpha/decisions` next to it for a decisions model.
 
 Comet tries the key before keeping it, in the Keychain. What leaves your Mac:
 

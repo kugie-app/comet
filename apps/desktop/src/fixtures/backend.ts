@@ -38,6 +38,7 @@ function freshAi(empty: boolean): AiSettings {
     provider: "openrouter",
     baseUrl: "https://openrouter.ai/api/v1",
     model: "typesafe/jev-1.13",
+    chatModel: "anthropic/claude-haiku-5.5",
     sorting: true,
     write: true,
     summaries: params.get("summaries") !== "off",

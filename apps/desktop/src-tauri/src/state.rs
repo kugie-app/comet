@@ -14,6 +14,8 @@ pub struct AppState {
     pub gmail: Gmail,
     /// Shared HTTP client for the AI provider.
     pub http: reqwest::Client,
+    /// One AI sorting run at a time.
+    pub sorting: tokio::sync::Mutex<()>,
 }
 
 impl AppState {
@@ -34,7 +36,7 @@ impl AppState {
             Some(base) => Gmail::with_base(auth.clone(), base),
             None => Gmail::new(auth.clone()),
         };
-        AppState { store: Mutex::new(store), auth, gmail, http }
+        AppState { store: Mutex::new(store), auth, gmail, http, sorting: tokio::sync::Mutex::new(()) }
     }
 
     pub fn store(&self) -> MutexGuard<'_, Store> {

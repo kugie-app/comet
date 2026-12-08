@@ -1,16 +1,36 @@
-//! A small OpenAI-compatible chat client, and the prompts Comet sends through it.
+//! A small AI client, and the prompts Comet sends through it.
 //!
-//! Comet only speaks the `/chat/completions` shape, so any compatible provider works. Two presets
-//! ship: OpenRouter (the default, running `typesafe/jev-1.13`) and a custom base URL. OpenRouter
-//! reports what a call cost when asked to; anything else is priced from the configured rates.
+//! Two kinds of model are used. Sorting runs on a decisions model by default (OpenRouter's
+//! `typesafe/jev-1.13`): it answers typed choices through `/alpha/decisions` and writes no prose.
+//! Writing and summaries need a chat model on the OpenAI-compatible `/chat/completions`. A
+//! custom base URL can serve either. OpenRouter reports what a call cost; anything else is priced
+//! from the configured rates.
 
 pub mod prompts;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 pub const OPENROUTER_BASE: &str = "https://openrouter.ai/api/v1";
+/// Sorts mail. A decisions model: typed answers only, no prose.
 pub const DEFAULT_MODEL: &str = "typesafe/jev-1.13";
+/// Writes and summarises. Any chat model works.
+pub const DEFAULT_CHAT_MODEL: &str = "anthropic/claude-haiku-5.5";
+
+/// Models known to answer only through the decisions endpoint. Others that do are found when the
+/// chat endpoint refuses them.
+pub fn is_decisions_model(model: &str) -> bool {
+    let m = model.trim_start_matches('~');
+    [
+        "typesafe/jev",
+        "cloudflare/clef",
+        "inception/mercury-decide",
+        "liquid/d1",
+    ]
+    .iter()
+    .any(|p| m.starts_with(p))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -81,6 +101,11 @@ pub enum Error {
 impl Error {
     pub fn is_auth(&self) -> bool {
         matches!(self, Error::Unauthorized(_))
+    }
+
+    /// The chat endpoint turned the model away because it only answers decisions.
+    pub fn wants_decisions(&self) -> bool {
+        matches!(self, Error::Http { status: 400, message } if message.contains("decisions"))
     }
 }
 
@@ -168,11 +193,43 @@ impl Client {
         if self.provider.kind == ProviderKind::OpenRouter {
             body["usage"] = json!({ "include": true });
         }
+        let value = self.post(&url, &body).await?;
+        parse_completion(&value, &self.provider.model)
+    }
+
+    /// Asks a decisions model to pick one option per question. Questions it refuses or skips are
+    /// left out of the answer.
+    pub async fn decide(
+        &self,
+        state: &Value,
+        questions: &[Question],
+    ) -> Result<(HashMap<String, String>, Completion)> {
+        let qs: serde_json::Map<String, Value> = questions
+            .iter()
+            .map(|q| {
+                (
+                    q.key.clone(),
+                    json!({
+                        "type": "choice",
+                        "instructions": q.instructions,
+                        "criteria": q.options.iter().cloned().collect::<serde_json::Map<_, _>>(),
+                    }),
+                )
+            })
+            .collect();
+        let body = json!({ "model": self.provider.model, "state": state, "questions": qs });
+        let value = self
+            .post(&decisions_url(&self.provider.base_url), &body)
+            .await?;
+        Ok(parse_decisions(&value, questions, &self.provider.model))
+    }
+
+    async fn post(&self, url: &str, body: &Value) -> Result<Value> {
         let mut req = self
             .http
-            .post(&url)
+            .post(url)
             .bearer_auth(&self.provider.api_key)
-            .json(&body);
+            .json(body);
         if self.provider.kind == ProviderKind::OpenRouter {
             req = req.header("X-Title", "Comet");
         }
@@ -198,8 +255,52 @@ impl Client {
         if let Some(message) = error_message(&value) {
             return Err(Error::Http { status, message });
         }
-        parse_completion(&value, &self.provider.model)
+        Ok(value)
     }
+}
+
+/// One choice question: a key, what to decide, and the options with what each means.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Question {
+    pub key: String,
+    pub instructions: String,
+    pub options: Vec<(String, Value)>,
+}
+
+/// `https://openrouter.ai/api/v1` → `https://openrouter.ai/api/alpha/decisions`.
+pub fn decisions_url(base: &str) -> String {
+    let base = base.trim_end_matches('/');
+    let root = base.strip_suffix("/v1").unwrap_or(base);
+    format!("{root}/alpha/decisions")
+}
+
+fn parse_decisions(
+    v: &Value,
+    questions: &[Question],
+    fallback_model: &str,
+) -> (HashMap<String, String>, Completion) {
+    let mut out = HashMap::new();
+    for q in questions {
+        let a = &v["answers"][&q.key];
+        // A refusal, a missing answer or an unknown option means "not answered".
+        if a["type"] != "choice" {
+            continue;
+        }
+        if let Some(c) = a["choice"].as_str() {
+            if q.options.iter().any(|(k, _)| k == c) {
+                out.insert(q.key.clone(), c.to_string());
+            }
+        }
+    }
+    let usage = &v["usage"];
+    let c = Completion {
+        text: String::new(),
+        model: v["model"].as_str().unwrap_or(fallback_model).to_string(),
+        input_tokens: usage["input_tokens"].as_i64().unwrap_or(0),
+        output_tokens: usage["output_tokens"].as_i64().unwrap_or(0),
+        reported_cost: usage["cost"].as_f64(),
+    };
+    (out, c)
 }
 
 fn error_message(v: &Value) -> Option<String> {
@@ -251,6 +352,45 @@ mod tests {
         assert_eq!(c.text, "hi");
         assert_eq!((c.input_tokens, c.output_tokens), (120, 8));
         assert_eq!(c.cost(&Prices::default()), 0.000005);
+    }
+
+    #[test]
+    fn finds_the_decisions_endpoint_next_to_the_chat_one() {
+        assert_eq!(
+            decisions_url("https://openrouter.ai/api/v1/"),
+            "https://openrouter.ai/api/alpha/decisions"
+        );
+        assert_eq!(
+            decisions_url("http://localhost:9/x"),
+            "http://localhost:9/x/alpha/decisions"
+        );
+        assert!(is_decisions_model("~typesafe/jev-latest"));
+        assert!(!is_decisions_model(DEFAULT_CHAT_MODEL));
+    }
+
+    #[test]
+    fn reads_choices_and_skips_refusals() {
+        let q = |k: &str| Question {
+            key: k.into(),
+            instructions: "Where?".into(),
+            options: vec![
+                ("person".into(), json!("a human")),
+                ("updates".into(), json!("ads")),
+            ],
+        };
+        let v = json!({
+            "model": "typesafe/jev-1.13",
+            "answers": {
+                "e1": { "type": "choice", "choice": "person", "confidence": 0.9 },
+                "e2": { "type": "refusal" },
+                "e3": { "type": "choice", "choice": "spam" }
+            },
+            "usage": { "input_tokens": 300, "output_tokens": 0, "cost": 0.0000126 }
+        });
+        let (got, c) = parse_decisions(&v, &[q("e1"), q("e2"), q("e3"), q("e4")], "x");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got["e1"], "person");
+        assert_eq!((c.input_tokens, c.reported_cost), (300, Some(0.0000126)));
     }
 
     #[test]

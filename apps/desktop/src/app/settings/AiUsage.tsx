@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { call, listen } from "../../lib/ipc";
 import type { Account, AiFeature, UsageReport } from "../../lib/types";
 import { accountColor } from "../accounts/common";
-import { Card, modelLabel, Segmented, useAi } from "./Ai";
+import { Card, Segmented, useAi } from "./Ai";
 
 const FEATURES: { key: AiFeature; label: string; color: string; legend: string }[] = [
   { key: "sorting", label: "Sorting", color: "#5E6AD2", legend: "#5E6AD2" },
@@ -104,7 +104,7 @@ export function AiUsagePane({ accounts, onTurnOn }: { accounts: Account[]; onTur
   return (
     <div className="flex flex-col gap-5">
       <Header
-        lead={`Every request Comet sent to ${modelLabel(r.model)} with your key, counted on this Mac.`}
+        lead="Every request Comet sent with your key, counted on this Mac."
         range={
           <Segmented
             label="Range"
