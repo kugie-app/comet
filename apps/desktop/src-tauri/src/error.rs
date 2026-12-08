@@ -15,6 +15,7 @@ impl From<comet_gmail::Error> for CmdError {
             E::NoClient => "no_client",
             E::NotConnected => "not_connected",
             E::OAuth(_) => "oauth",
+            E::RateLimited => "rate_limited",
             e if e.is_transient() => "offline",
             _ => "error",
         };

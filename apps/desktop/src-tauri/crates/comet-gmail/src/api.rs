@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::time::Instant;
 
 use crate::auth::Auth;
 use crate::{Error, Result};
@@ -17,6 +18,61 @@ pub const GMAIL_BASE: &str = "https://gmail.googleapis.com/gmail/v1/users/me";
 pub struct Gmail {
     pub base: String,
     pub auth: Arc<Auth>,
+    pace: Arc<Pace>,
+}
+
+/// Gmail allows 15,000 quota units per user per minute, and a message fetch costs 5. One request
+/// every 25 ms keeps a full sync near 12,000 a minute, with room for everything else.
+pub const REQUEST_GAP: Duration = Duration::from_millis(25);
+
+/// Spaces requests out: each one waits until `gap` after the one before.
+pub struct Pace {
+    gap: Duration,
+    next: tokio::sync::Mutex<Instant>,
+}
+
+impl Pace {
+    pub fn new(gap: Duration) -> Self {
+        Pace { gap, next: tokio::sync::Mutex::new(Instant::now()) }
+    }
+
+    pub async fn wait(&self) {
+        if self.gap.is_zero() {
+            return;
+        }
+        let at = {
+            let mut next = self.next.lock().await;
+            let at = (*next).max(Instant::now());
+            *next = at + self.gap;
+            at
+        };
+        tokio::time::sleep_until(at).await;
+    }
+}
+
+/// Gmail reports an exhausted quota as 429, or as 403 with a rate-limit reason.
+fn rate_limited(status: u16, body: &Value) -> bool {
+    if status == 429 {
+        return true;
+    }
+    if status != 403 {
+        return false;
+    }
+    let e = &body["error"];
+    let reasons = e["errors"].as_array().into_iter().flatten().filter_map(|r| r["reason"].as_str());
+    let message = e["message"].as_str().unwrap_or_default();
+    e["status"] == "RESOURCE_EXHAUSTED"
+        || reasons.into_iter().any(|r| r == "rateLimitExceeded" || r == "userRateLimitExceeded")
+        || message.contains("Quota exceeded")
+        || message.contains("Rate Limit Exceeded")
+}
+
+/// How long to wait before retry `attempt`: what Gmail asked for, else doubling from 2 s.
+fn rate_limit_wait(retry_after: Option<&str>, attempt: u32) -> Duration {
+    retry_after
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|s| Duration::from_secs(s.min(60)))
+        .unwrap_or_else(|| Duration::from_secs(2u64.pow(attempt).min(32)))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -104,11 +160,12 @@ pub fn encode_raw(raw: &[u8]) -> String {
 
 impl Gmail {
     pub fn new(auth: Arc<Auth>) -> Self {
-        Gmail { base: GMAIL_BASE.into(), auth }
+        Gmail { base: GMAIL_BASE.into(), auth, pace: Arc::new(Pace::new(REQUEST_GAP)) }
     }
 
+    /// For tests against a fake Gmail: no pacing.
     pub fn with_base(auth: Arc<Auth>, base: impl Into<String>) -> Self {
-        Gmail { base: base.into(), auth }
+        Gmail { base: base.into(), auth, pace: Arc::new(Pace::new(Duration::ZERO)) }
     }
 
     async fn call<T: DeserializeOwned>(
@@ -124,6 +181,7 @@ impl Gmail {
         loop {
             attempt += 1;
             let token = self.auth.access_token(account).await?;
+            self.pace.wait().await;
             let mut req = self.auth.http.request(method.clone(), &url).bearer_auth(&token).query(query);
             if let Some(b) = body {
                 req = req.json(b);
@@ -146,16 +204,25 @@ impl Gmail {
                 self.auth.invalidate(account).await;
                 continue;
             }
-            if (status == 429 || status >= 500) && attempt < 4 {
+            let retry_after = resp
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from);
+            let body = resp.json::<Value>().await.unwrap_or(Value::Null);
+            if rate_limited(status, &body) {
+                // A per-minute quota: waits of 2, 4, 8, 16 and 32 s span the minute it refills in.
+                if attempt < 6 {
+                    tokio::time::sleep(rate_limit_wait(retry_after.as_deref(), attempt as u32)).await;
+                    continue;
+                }
+                return Err(Error::RateLimited);
+            }
+            if status >= 500 && attempt < 4 {
                 tokio::time::sleep(Duration::from_millis(500 * 2u64.pow(attempt as u32))).await;
                 continue;
             }
-            let message = resp
-                .json::<Value>()
-                .await
-                .ok()
-                .and_then(|v| v["error"]["message"].as_str().map(String::from))
-                .unwrap_or_default();
+            let message = body["error"]["message"].as_str().map(String::from).unwrap_or_default();
             return Err(Error::Api { status, message });
         }
     }

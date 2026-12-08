@@ -115,6 +115,80 @@ async fn refreshes_tokens_and_retries_a_401_once() {
     assert_eq!((p.email_address.as_str(), p.history_id.as_str()), ("you@kugie.app", "42"));
 }
 
+fn quota_exceeded() -> ResponseTemplate {
+    ResponseTemplate::new(403).insert_header("retry-after", "0").set_body_json(serde_json::json!({ "error": {
+        "code": 403,
+        "message": "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute per user' of service 'gmail.googleapis.com'.",
+        "errors": [{ "reason": "rateLimitExceeded" }],
+        "status": "PERMISSION_DENIED"
+    }}))
+}
+
+#[tokio::test]
+async fn waits_out_gmails_per_minute_quota() {
+    let (server, auth, gmail) = setup().await;
+    auth.store_refresh_token("you@kugie.app", "rt").unwrap();
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"access_token": "at", "expires_in": 3599})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/profile"))
+        .respond_with(quota_exceeded())
+        .up_to_n_times(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/profile"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"emailAddress": "you@kugie.app", "historyId": "42"})))
+        .mount(&server)
+        .await;
+    assert_eq!(gmail.profile("you@kugie.app").await.unwrap().history_id, "42");
+}
+
+#[tokio::test]
+async fn a_quota_that_stays_spent_is_a_transient_rate_limit() {
+    let (server, auth, gmail) = setup().await;
+    auth.store_refresh_token("you@kugie.app", "rt").unwrap();
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"access_token": "at", "expires_in": 3599})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET")).and(path("/gmail/profile")).respond_with(quota_exceeded()).expect(6).mount(&server).await;
+    let err = gmail.profile("you@kugie.app").await.unwrap_err();
+    assert!(matches!(err, Error::RateLimited));
+    assert!(err.is_transient());
+    server.verify().await;
+    server.reset().await;
+    // A plain 403 is not a rate limit: one try, and the message comes through.
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"access_token": "at", "expires_in": 3599})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/profile"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({"error": {"code": 403, "message": "Insufficient Permission"}})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let err = gmail.profile("you@kugie.app").await.unwrap_err();
+    assert!(matches!(err, Error::Api { status: 403, ref message } if message == "Insufficient Permission"));
+}
+
+#[tokio::test]
+async fn pacing_spaces_requests_out() {
+    let pace = comet_gmail::api::Pace::new(Duration::from_millis(20));
+    let start = tokio::time::Instant::now();
+    for _ in 0..4 {
+        pace.wait().await;
+    }
+    // The first goes at once; the other three wait 20 ms each.
+    assert!(start.elapsed() >= Duration::from_millis(60));
+}
+
 #[tokio::test]
 async fn revoked_refresh_tokens_are_reported() {
     let (server, auth, gmail) = setup().await;
