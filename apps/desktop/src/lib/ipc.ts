@@ -51,6 +51,11 @@ type Commands = {
   outbox_list: { args: Record<string, never>; result: Queued[] };
   setting_get: { args: { key: string }; result: string | null };
   setting_set: { args: { key: string; value: string }; result: null };
+  search_local: { args: { query: string }; result: Thread[] };
+  search_gmail: { args: { query: string }; result: Thread[] };
+  thread_remind: { args: { account: string; id: string; until: number }; result: null };
+  thread_remind_cancel: { args: { account: string; id: string }; result: null };
+  reminders_list: { args: Record<string, never>; result: { account: string; id: string; until: number; subject: string }[] };
 };
 
 export type CommandName = keyof Commands;
@@ -63,7 +68,7 @@ export async function call<C extends CommandName>(cmd: C, args?: Args<C>): Promi
   return fixtureCall(cmd, (args ?? {}) as Args<C>);
 }
 
-export type EventName = "accounts-changed" | "mail-changed" | "sync-progress" | "outbox-sent" | "outbox-failed";
+export type EventName = "accounts-changed" | "mail-changed" | "sync-progress" | "outbox-sent" | "outbox-failed" | "reminders-returned";
 
 export async function listen<T = unknown>(event: EventName, handler: (payload: T) => void): Promise<() => void> {
   if (inTauri) return tauriListen<T>(event, (e) => handler(e.payload));

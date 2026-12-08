@@ -899,6 +899,18 @@ impl Store {
             .optional()?)
     }
 
+    /// Threads with a message from a sender whose address or name contains `pattern`, newest first.
+    pub fn threads_by_sender_like(&self, pattern: &str, limit: usize) -> Result<Vec<(String, String)>> {
+        let like = format!("%{}%", pattern.trim().to_lowercase().replace(['%', '_'], ""));
+        let mut stmt = self.conn.prepare(
+            "SELECT account_id, thread_id FROM messages
+             WHERE (lower(from_email) LIKE ?1 OR lower(from_name) LIKE ?1) AND is_draft = 0
+             GROUP BY account_id, thread_id ORDER BY MAX(internal_date) DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![like, limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     // ---- contacts -----------------------------------------------------------------------------
 
     /// People to suggest as recipients: anyone who wrote to you or whom you wrote to, people you

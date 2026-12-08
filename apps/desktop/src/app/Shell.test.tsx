@@ -174,3 +174,59 @@ describe("Composer", () => {
     await waitFor(() => expect(screen.queryByText("Quoted text hidden · Esc to collapse")).not.toBeInTheDocument());
   });
 });
+
+describe("Command menu and shortcuts", () => {
+  it("runs an action on the selected conversation from ⌘K", async () => {
+    render(<Shell />);
+    await screen.findByText("Daniel Okafor");
+    press("k", { metaKey: true });
+    await screen.findByText("Command menu");
+    expect(screen.getAllByText("Lunch Thursday?").length).toBeGreaterThan(1);
+    const input = screen.getByPlaceholderText("Search mail or run a command");
+    fireEvent.change(input, { target: { value: "archive conv" } });
+    act(() => {
+      fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+    });
+    await waitFor(() => expect(screen.queryByText("Daniel Okafor")).not.toBeInTheDocument());
+  });
+
+  it("searches all mail from / and opens results", async () => {
+    render(<Shell />);
+    await screen.findByText("Daniel Okafor");
+    press("/", { code: "Slash" });
+    const input = await screen.findByPlaceholderText("Search mail or run a command");
+    fireEvent.change(input, { target: { value: "contract" } });
+    fireEvent.click(await screen.findByText(/Search all mail for/));
+    await screen.findByText("Results for");
+    await screen.findByText(/1 conversation$/);
+    press("Enter", { code: "Enter" });
+    await screen.findByRole("heading", { name: "Contract draft for January" });
+  });
+
+  it("opens the cheat sheet with ? and goes to Starred with G S", async () => {
+    render(<Shell />);
+    await screen.findByText("Daniel Okafor");
+    press("?", { code: "Slash", shiftKey: true });
+    await screen.findByText("Keyboard shortcuts");
+    // Radix closes dialogs from a document listener.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape", code: "Escape" });
+    await waitFor(() => expect(screen.queryByText("Keyboard shortcuts")).not.toBeInTheDocument());
+    press("g");
+    press("s");
+    await screen.findByRole("heading", { name: /^Starred/ });
+  });
+
+  it("reminds me later: explains it runs on this Mac, then archives until then", async () => {
+    render(<Shell />);
+    await screen.findByText("Daniel Okafor");
+    press("h");
+    await screen.findByText("Remind me runs on this Mac");
+    expect(screen.getByText(/Snooze in the Gmail app/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Remind me here"));
+    fireEvent.click(await screen.findByRole("option", { name: /Tomorrow morning/ }));
+    await screen.findByText("Back tomorrow, 08:00");
+    await waitFor(() => expect(screen.queryByText("Daniel Okafor")).not.toBeInTheDocument());
+    press("z");
+    await screen.findByText("Daniel Okafor");
+  });
+});

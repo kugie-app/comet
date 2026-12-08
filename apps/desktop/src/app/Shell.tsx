@@ -1,22 +1,25 @@
 import type { ChipAccount, StackKind } from "@comet/ui";
 import { stackMeta, toast } from "@comet/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, inTauri, listen } from "../lib/ipc";
-import type { Account, Draft, OutboxFailed, OutboxSent, Thread, ThreadRef } from "../lib/types";
-import { errorMessage } from "../lib/types";
-import { act, plural, undo } from "./actions";
-import { chipAccount, groupInbox, useAccounts, useSyncProgress, useThreads } from "./data";
+import type { Draft, OutboxFailed, OutboxSent, Thread, ThreadRef } from "../lib/types";
+import { undo } from "./actions";
+import { CheatSheet } from "./CheatSheet";
+import { CommandMenu } from "./CommandMenu";
+import { type Command, RegisterCommands, type ScreenCommands } from "./commands";
+import { chipAccount, groupInbox, STACK_ORDER, useAccounts, useSyncProgress, useThreads } from "./data";
 import { Footer, type Hint } from "./Footer";
-import { InboxView, type InboxItem, itemKey } from "./InboxView";
+import { InboxScreen } from "./InboxScreen";
 import { useKeys } from "./keys";
-import { useSelection } from "./selection";
-import { entryKey, groupBySender, type SenderGroup, StackView, stackEntries } from "./StackView";
+import { useRemind } from "./Remind";
+import { SearchView } from "./SearchView";
+import { StackScreen } from "./StackScreen";
 import { ComposerDialog } from "./compose/Composer";
 import { emptyDraft } from "./compose/draft";
 import { ThreadScreen } from "./ThreadScreen";
 import { TitleBar } from "./TitleBar";
 
-export type ListRoute = { name: "inbox" } | { name: "stack"; kind: StackKind };
+export type ListRoute = { name: "inbox" } | { name: "stack"; kind: StackKind } | { name: "search"; query: string };
 export type Route = ListRoute | { name: "thread"; ref: ThreadRef; list: ThreadRef[]; back: ListRoute };
 
 const INBOX_HINTS: Hint[] = [
@@ -67,6 +70,12 @@ function fixtureDraft(): Draft | null {
 
 const refOf = (t: Thread): ThreadRef => ({ account: t.accountId, id: t.id });
 
+const SEARCH_HINTS: Hint[] = [
+  { keys: ["J", "K"], label: "move" },
+  { keys: ["↵"], label: "open" },
+  { keys: ["Esc"], label: "back to inbox" },
+];
+
 export function Shell() {
   const { accounts } = useAccounts();
   const [tab, setTab] = useState<"inbox" | "starred">("inbox");
@@ -115,12 +124,46 @@ export function Shell() {
     return () => offs.forEach((p) => void p.then((f) => f()));
   }, [compose]);
 
+  // ⌘K reads what the current screen registered.
+  const screen = useRef<ScreenCommands>({ context: null, commands: [] });
+  const register = useCallback((c: ScreenCommands) => {
+    screen.current = c;
+  }, []);
+  // Fixture mode only: `?menu=<query>` opens ⌘K with a query, for screenshots.
+  const fixtureMenu = inTauri ? null : new URLSearchParams(window.location.search).get("menu");
+  const [menu, setMenu] = useState(fixtureMenu !== null);
+  const [sheet, setSheet] = useState(false);
+  // Reminding an open conversation takes you back to the list it came from.
+  const remind = useRemind(() => setRoute((r) => (r.name === "thread" ? r.back : r)));
+
+  useEffect(() => {
+    const off = listen<{ count: number; late: boolean }>("reminders-returned", (e) =>
+      toast(`${e.count === 1 ? "A conversation is" : `${e.count} conversations are`} back in your inbox${e.late ? ", a little late: Comet was closed" : ""}`),
+    );
+    return () => void off.then((f) => f());
+  }, []);
+
+  const goInbox = () => {
+    setTab("inbox");
+    setRoute({ name: "inbox" });
+  };
+  const goStarred = () => {
+    setTab("starred");
+    setRoute({ name: "inbox" });
+  };
+  const newMessage = () => {
+    const account = pinnedId ?? following ?? accounts?.[0]?.id;
+    if (account) compose(emptyDraft(account));
+  };
+
   const globalKeys: Record<string, () => void> = {
     z: () => void undo(),
-    c: () => {
-      const account = pinnedId ?? following ?? accounts?.[0]?.id;
-      if (account) compose(emptyDraft(account));
-    },
+    "mod+k": () => setMenu(true),
+    "/": () => setMenu(true),
+    "?": () => setSheet(true),
+    "g i": goInbox,
+    "g s": goStarred,
+    c: newMessage,
     "ctrl+0": () => setPinnedId(null),
   };
   for (const a of accounts ?? []) {
@@ -143,14 +186,50 @@ export function Shell() {
           return r.back;
         }
         if (r.name === "stack") setReturnKey(`stack/${r.kind}`);
+        else setReturnKey(null);
         return { name: "inbox" };
       }),
     [],
   );
   const accountName = (id: string) => accounts?.find((a) => a.id === id)?.name ?? id;
 
-  const people = useMemo(() => (threads ? groupInbox(threads).people : []), [threads]);
+  const grouped = useMemo(() => (threads ? groupInbox(threads) : { people: [], stacks: [] }), [threads]);
+  const people = grouped.people;
   const ready = threads !== null && accounts !== null;
+
+  // ⌘K: the screen's commands, then what works anywhere.
+  const menuCommands = (): Command[] => {
+    const own = screen.current.commands;
+    const always: Command[] = [
+      { id: "compose", group: "Actions", label: "New message", icon: "compose", shortcut: "C", run: newMessage },
+      { id: "go-inbox", group: "Go to", label: "Inbox", icon: "inbox", shortcut: "G I", run: goInbox },
+      { id: "go-starred", group: "Go to", label: "Starred", icon: "star", shortcut: "G S", run: goStarred },
+      ...STACK_ORDER.filter((k) => grouped.stacks.some((s) => s.kind === k)).map(
+        (k): Command => ({
+          id: `go-${k}`,
+          group: "Go to",
+          label: `${stackMeta[k].label} stack`,
+          icon: stackMeta[k].icon,
+          run: () => setRoute({ name: "stack", kind: k }),
+        }),
+      ),
+      { id: "shortcuts", group: "Go to", label: "Keyboard shortcuts", icon: "settings", shortcut: "?", run: () => setSheet(true) },
+      { id: "acc-all", group: "Accounts", label: "Show all accounts", icon: "inbox", shortcut: "⌃0", run: () => setPinnedId(null) },
+      ...(accounts ?? []).map(
+        (a): Command => ({
+          id: `acc-${a.id}`,
+          group: "Accounts",
+          label: `Only ${a.name} (${a.id})`,
+          icon: "mail",
+          shortcut: a.position < 9 ? `⌃${a.position + 1}` : undefined,
+          run: () => setPinnedId(a.id),
+        }),
+      ),
+    ];
+    return [...own, ...always];
+  };
+  const listCrumb = (r: ListRoute) =>
+    r.name === "stack" ? stackMeta[r.kind].label : r.name === "search" ? "Search" : tab === "starred" ? "Starred" : "Inbox";
 
   return (
     <div className="flex h-full flex-col bg-panel">
@@ -165,20 +244,32 @@ export function Shell() {
           setTab(t);
           setRoute({ name: "inbox" });
         }}
-        onSearch={() => {}}
+        onSearch={() => setMenu(true)}
       />
+      <RegisterCommands.Provider value={register}>
       {!ready ? (
         <div className="flex-1" />
       ) : route.name === "thread" ? (
         <ThreadScreen
           threadRef={route.ref}
           list={route.list}
-          crumb={route.back.name === "stack" ? stackMeta[route.back.kind].label : tab === "starred" ? "Starred" : "Inbox"}
+          crumb={listCrumb(route.back)}
           accountName={accountName}
           onNavigate={(ref) => setRoute((r) => (r.name === "thread" ? { ...r, ref } : r))}
           onBack={back}
           accounts={accounts}
           onCompose={compose}
+          onRemind={(r) => {
+            void remind.start(r);
+          }}
+        />
+      ) : route.name === "search" ? (
+        <SearchView
+          query={route.query}
+          returnKey={returnKey}
+          onOpenThread={openThread}
+          onBack={back}
+          onRemind={(r) => void remind.start(r)}
         />
       ) : route.name === "stack" ? (
         <StackScreen
@@ -188,6 +279,7 @@ export function Shell() {
           onFollow={setFollowing}
           onOpenThread={openThread}
           returnKey={returnKey}
+          onRemind={(r) => void remind.start(r)}
         />
       ) : (
         <InboxScreen
@@ -199,8 +291,24 @@ export function Shell() {
           onFollow={setFollowing}
           onOpenThread={openThread}
           returnKey={returnKey}
+          onRemind={(r) => void remind.start(r)}
         />
       )}
+      </RegisterCommands.Provider>
+      <CommandMenu
+        open={menu}
+        initialQuery={fixtureMenu ?? ""}
+        onOpenChange={setMenu}
+        context={menu ? screen.current.context : null}
+        commands={menu ? menuCommands() : []}
+        onOpenThread={(t, list) => openThread(refOf(t), list.map(refOf))}
+        onSearch={(query) => {
+          setReturnKey(null);
+          setRoute({ name: "search", query });
+        }}
+      />
+      <CheatSheet open={sheet} onOpenChange={setSheet} />
+      {remind.element}
       {composing && accounts && (
         <ComposerDialog
           key={composing.draftId ?? JSON.stringify(composing).length}
@@ -210,204 +318,8 @@ export function Shell() {
           reopen={compose}
         />
       )}
-      <Footer hints={route.name === "thread" ? THREAD_HINTS : route.name === "stack" ? STACK_HINTS : INBOX_HINTS} cached={cached} progress={progress} />
+      <Footer hints={route.name === "thread" ? THREAD_HINTS : route.name === "stack" ? STACK_HINTS : route.name === "search" ? SEARCH_HINTS : INBOX_HINTS} cached={cached} progress={progress} />
     </div>
   );
 }
 
-function InboxScreen({
-  threads,
-  accounts,
-  starred,
-  pinned,
-  onOpenStack,
-  onFollow,
-  onOpenThread,
-  returnKey,
-}: {
-  threads: Thread[];
-  accounts: Account[];
-  starred: boolean;
-  pinned: boolean;
-  onOpenStack: (kind: StackKind) => void;
-  onFollow: (account: string | null) => void;
-  onOpenThread: (ref: ThreadRef, list: ThreadRef[]) => void;
-  returnKey: string | null;
-}) {
-  const { people, stacks } = useMemo(
-    () => (starred ? { people: threads, stacks: [] } : groupInbox(threads)),
-    [threads, starred],
-  );
-  const items: InboxItem[] = useMemo(
-    () => [
-      ...people.map((thread) => ({ type: "thread" as const, thread })),
-      ...stacks.map((stack) => ({ type: "stack" as const, stack })),
-    ],
-    [people, stacks],
-  );
-  const sel = useSelection(items, itemKey, returnKey);
-  const cur = sel.current;
-
-  useEffect(() => {
-    onFollow(cur?.type === "thread" ? cur.thread.accountId : null);
-  }, [cur, onFollow]);
-
-  const refs = (item: InboxItem | undefined): ThreadRef[] =>
-    !item ? [] : item.type === "thread" ? [refOf(item.thread)] : item.stack.threads.map(refOf);
-
-  const open = (i: number) => {
-    const item = items[i];
-    sel.select(i);
-    if (item?.type === "stack") onOpenStack(item.stack.kind);
-    else if (item?.type === "thread") onOpenThread(refOf(item.thread), people.map(refOf));
-  };
-
-  useKeys({
-    j: sel.next,
-    arrowdown: sel.next,
-    k: sel.prev,
-    arrowup: sel.prev,
-    enter: () => open(sel.selected),
-    e: () => {
-      if (cur?.type !== "thread") return;
-      sel.release();
-      void act(refs(cur), starred ? "unstar" : "archive", starred ? "Unstarred" : "Archived");
-    },
-    "shift+e": () => {
-      if (cur?.type !== "stack") return;
-      const r = refs(cur);
-      sel.release();
-      void act(r, "archive", `Archived ${plural(r.length, "message")}`);
-    },
-    s: () => {
-      if (cur?.type !== "thread") return;
-      void act(refs(cur), cur.thread.starred ? "unstar" : "star", cur.thread.starred ? "Unstarred" : "Starred");
-    },
-    "#": () => {
-      if (!cur) return;
-      const r = refs(cur);
-      sel.release();
-      void act(r, "trash", r.length > 1 ? `Moved ${plural(r.length, "message")} to Trash` : "Moved to Trash");
-    },
-    u: () => {
-      if (cur?.type !== "thread") return;
-      void act(refs(cur), cur.thread.unread ? "markRead" : "markUnread");
-    },
-  });
-
-  return (
-    <InboxView
-      people={people}
-      stacks={stacks}
-      accounts={accounts}
-      pinned={pinned}
-      selected={sel.selected}
-      onSelect={sel.select}
-      onOpen={open}
-      starredView={starred}
-    />
-  );
-}
-
-function StackScreen({
-  kind,
-  threads,
-  onBack,
-  onFollow,
-  onOpenThread,
-  returnKey,
-}: {
-  kind: StackKind;
-  threads: Thread[];
-  onBack: () => void;
-  onFollow: (account: string | null) => void;
-  onOpenThread: (ref: ThreadRef, list: ThreadRef[]) => void;
-  returnKey: string | null;
-}) {
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const groups = useMemo(() => groupBySender(threads.filter((t) => t.kind === kind)), [threads, kind]);
-  const entries = useMemo(() => stackEntries(groups, expanded), [groups, expanded]);
-  const sel = useSelection(entries, entryKey, returnKey);
-  const cur = sel.current;
-
-  useEffect(() => {
-    onFollow(cur?.type === "thread" ? cur.thread.accountId : null);
-  }, [cur, onFollow]);
-
-  const all = groups.flatMap((g) => g.threads);
-  const archiveAll = () => {
-    if (all.length === 0) return;
-    void act(all.map(refOf), "archive", `Archived ${plural(all.length, "message")}`);
-    onBack();
-  };
-  const archiveSender = (g: SenderGroup) => {
-    sel.release();
-    void act(g.threads.map(refOf), "archive", `Archived ${plural(g.threads.length, "message")} from ${g.name}`);
-  };
-  const unsubscribe = async (g: SenderGroup) => {
-    const t = g.threads.find((x) => x.unsubscribeId);
-    if (!t?.unsubscribeId) return mute(g);
-    sel.release();
-    try {
-      const r = await call("sender_unsubscribe", { account: t.accountId, messageId: t.unsubscribeId });
-      if (r.how === "openPage") {
-        const { openUrl } = await import("../lib/open");
-        await openUrl(r.url);
-        toast(`${g.name} asks you to finish on their page. Opened it in your browser.`);
-      } else if (r.how === "unavailable") {
-        toast(`${g.name} has no unsubscribe link. Mute them instead.`);
-      } else {
-        toast(`Unsubscribed from ${g.name} and archived their mail`);
-      }
-    } catch (e) {
-      toast(errorMessage(e));
-    }
-  };
-  const mute = async (g: SenderGroup) => {
-    sel.release();
-    await call("sender_move", { email: g.email, kind: "muted" });
-    toast(`Muted ${g.name}. New mail from them skips the inbox.`, {
-      action: { label: "Undo", onClick: () => void call("sender_move", { email: g.email, kind }) },
-    });
-  };
-  const open = (i: number) => {
-    const e = entries[i];
-    sel.select(i);
-    if (e?.type === "more") setExpanded((s) => new Set(s).add(e.group.email));
-    else if (e?.type === "thread") onOpenThread(refOf(e.thread), all.map(refOf));
-  };
-
-  useKeys({
-    j: sel.next,
-    arrowdown: sel.next,
-    k: sel.prev,
-    arrowup: sel.prev,
-    escape: onBack,
-    enter: () => open(sel.selected),
-    e: () => {
-      if (cur?.type === "thread") {
-        sel.release();
-        void act([refOf(cur.thread)], "archive", "Archived");
-      } else if (cur?.type === "more") archiveSender(cur.group);
-    },
-    "shift+e": archiveAll,
-    u: () => cur && void unsubscribe(cur.group),
-    s: () => cur?.type === "thread" && void act([refOf(cur.thread)], cur.thread.starred ? "unstar" : "star", cur.thread.starred ? "Unstarred" : "Starred"),
-  });
-
-  return (
-    <StackView
-      kind={kind}
-      groups={groups}
-      entries={entries}
-      selected={sel.selected}
-      onSelect={sel.select}
-      onOpen={open}
-      onBack={onBack}
-      onArchiveAll={archiveAll}
-      onArchiveSender={archiveSender}
-      onUnsubscribe={(g) => void unsubscribe(g)}
-      onMute={(g) => void mute(g)}
-    />
-  );
-}

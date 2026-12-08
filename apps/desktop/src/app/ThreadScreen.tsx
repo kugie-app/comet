@@ -4,6 +4,7 @@ import { call, inTauri, listen } from "../lib/ipc";
 import type { ThreadDetail, ThreadRef } from "../lib/types";
 import { errorMessage } from "../lib/types";
 import { act } from "./actions";
+import { useScreenCommands } from "./commands";
 import { useKeys } from "./keys";
 import { InlineReply } from "./compose/Composer";
 import { replyDraft } from "./compose/draft";
@@ -43,6 +44,7 @@ export function ThreadScreen({
   onBack,
   accounts,
   onCompose,
+  onRemind,
 }: {
   threadRef: ThreadRef;
   list: ThreadRef[];
@@ -53,6 +55,7 @@ export function ThreadScreen({
   accounts: Account[];
   /** Opens the composer dialog (forward, or a reply Undo send brought back). */
   onCompose: (d: Draft) => void;
+  onRemind: (refs: ThreadRef[]) => void;
 }) {
   const { detail, gone } = useThread(threadRef);
   const [loadImages, setLoadImages] = useState(false);
@@ -126,9 +129,29 @@ export function ThreadScreen({
       onBack();
     },
     space: quickLook,
+    h: () => {
+      onRemind([threadRef]);
+    },
+    "shift+u": () => void act([threadRef], "markRead", "Marked as read"),
     r: () => onReply("reply"),
     "shift+r": () => onReply("replyAll"),
     f: () => onReply("forward"),
+  });
+
+  const starred = !!detail?.thread.starred;
+  useScreenCommands({
+    context: detail ? [detail.thread.subject] : null,
+    commands: [
+      { id: "reply", group: "Actions", label: "Reply", icon: "reply", shortcut: "R", run: () => onReply("reply") },
+      { id: "reply-all", group: "Actions", label: "Reply all", icon: "reply", shortcut: "⇧R", run: () => onReply("replyAll") },
+      { id: "forward", group: "Actions", label: "Forward", icon: "forward", shortcut: "F", run: () => onReply("forward") },
+      { id: "archive", group: "Actions", label: "Archive conversation", icon: "archive", shortcut: "E", run: archive },
+      { id: "star", group: "Actions", label: starred ? "Unstar" : "Star", icon: "star", shortcut: "S", run: star },
+      { id: "remind", group: "Actions", label: "Remind me…", icon: "clock", shortcut: "H", run: () => onRemind([threadRef]) },
+      { id: "unread", group: "Actions", label: "Mark as unread", icon: "mail", shortcut: "U", run: () => void act([threadRef], "markUnread", "Marked unread").then(onBack) },
+      { id: "images", group: "Actions", label: "Load remote images", icon: "imageBlocked", shortcut: "I", run: () => setLoadImages(true) },
+      { id: "trash", group: "Actions", label: "Move to Trash", icon: "trash", shortcut: "#", run: () => void act([threadRef], "trash", "Moved to Trash").then(leave) },
+    ],
   });
 
   if (!detail) return <div className="flex-1" />;

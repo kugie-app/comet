@@ -328,3 +328,55 @@ mod outbox {
     }
     use crate::state::AppState;
 }
+
+#[tokio::test]
+async fn reminders_return_threads_to_the_inbox_when_due() {
+    let (server, sync, events) = setup().await;
+    mount_full_sync(&server).await;
+    sync.full_sync(ME).await.unwrap();
+    Mock::given(method("POST"))
+        .and(path_regex("^/gmail/threads/t1/modify$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "t1"})))
+        .mount(&server)
+        .await;
+    let inbox = |s: &Syncer| s.state.store().threads(View::Inbox, None).unwrap().iter().any(|t| t.id == "t1");
+    sync.state.store().add_snooze(&comet_store::Snooze { account_id: ME.into(), thread_id: "t1".into(), until: 5_000 }).unwrap();
+    sync.apply(ME, &["t1".into()], Action::Archive.op()).await.unwrap();
+    assert!(!inbox(&sync));
+    assert_eq!(crate::remind::return_due(&sync, 4_000).await, 0);
+    assert_eq!(crate::remind::return_due(&sync, 100_000).await, 1);
+    assert!(inbox(&sync));
+    assert!(sync.state.store().snoozes().unwrap().is_empty());
+    assert!(events.lock().unwrap().contains(&"reminders-returned".to_string()));
+}
+
+#[tokio::test]
+async fn local_search_matches_text_and_senders() {
+    let (server, sync, _) = setup().await;
+    mount_full_sync(&server).await;
+    sync.full_sync(ME).await.unwrap();
+    let all = crate::search::local(&sync.state, "body").unwrap();
+    assert!(!all.is_empty());
+    let first = all[0].last_from_email.clone();
+    let who = first.split('@').next().unwrap();
+    let by = crate::search::local(&sync.state, &format!("from:{who}")).unwrap();
+    assert!(by.iter().all(|t| t.last_from_email == first || t.participants.iter().any(|p| p.contains(who))));
+    assert!(crate::search::local(&sync.state, "from:nobody-at-all").unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn gmail_search_fetches_older_mail_into_the_cache() {
+    let (server, sync, _) = setup().await;
+    mount_full_sync(&server).await;
+    sync.full_sync(ME).await.unwrap();
+    Mock::given(path("/gmail/messages"))
+        .and(query_param("q", "invoice 2024"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"messages": [{"id": "m9", "threadId": "t9"}]})))
+        .mount(&server)
+        .await;
+    mount_message(&server, raw_json("m9", "t9", "billing@vendor.example", "Invoice 2024-11", &["CATEGORY_UPDATES"])).await;
+    let found = crate::search::remote(&sync, "invoice 2024").await.unwrap();
+    assert_eq!(found.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["t9"]);
+    assert!(sync.state.store().has_message(ME, "m9").unwrap());
+    assert!(!crate::search::local(&sync.state, "Invoice").unwrap().is_empty(), "now searchable offline");
+}

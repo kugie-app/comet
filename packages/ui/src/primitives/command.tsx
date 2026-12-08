@@ -79,3 +79,6 @@ export function CommandShortcut({ className, ...props }: React.ComponentProps<"s
 export function CommandSeparator({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Separator>) {
   return <CommandPrimitive.Separator className={cn("-mx-1.5 my-1.5 h-px bg-line", className)} {...props} />;
 }
+
+/** The bare input, for menus that lay out their own input row. */
+export const CommandInputBare = CommandPrimitive.Input;
