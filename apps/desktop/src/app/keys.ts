@@ -23,6 +23,33 @@ function typing(target: EventTarget | null): boolean {
   return el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT";
 }
 
+/** Keys that start a two-key sequence, like G then I for the inbox. */
+const PREFIXES = new Set(["g"]);
+let prefix: { key: string; at: number } | null = null;
+/** The sequence ("g i") an event completes, decided once per event before any handler runs. */
+const sequences = new WeakMap<KeyboardEvent, string | "prefix">();
+
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.isComposing || ["Shift", "Meta", "Control", "Alt"].includes(e.key)) return;
+      const name = keyName(e);
+      const live = prefix && Date.now() - prefix.at < 1500;
+      if (live && prefix) {
+        sequences.set(e, `${prefix.key} ${name}`);
+        prefix = null;
+      } else if (PREFIXES.has(name) && !typing(e.target)) {
+        prefix = { key: name, at: Date.now() };
+        sequences.set(e, "prefix");
+      } else {
+        prefix = null;
+      }
+    },
+    true,
+  );
+}
+
 /**
  * Window-level shortcuts. Plain keys are ignored while typing; chords with ⌘ or ⌃ still fire.
  * The latest map is always used, so handlers can close over fresh state.
@@ -39,7 +66,9 @@ export function useKeys(map: KeyMap, enabled = true) {
       if (!chord && typing(e.target)) return;
       // Radix dialogs and menus own the keyboard while open.
       if (!chord && document.querySelector("[role=dialog][data-state=open], [role=menu][data-state=open]")) return;
-      const handler = ref.current[name];
+      const seq = sequences.get(e);
+      if (seq === "prefix") return;
+      const handler = ref.current[seq ?? name];
       if (handler) {
         e.preventDefault();
         handler(e);

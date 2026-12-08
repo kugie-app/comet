@@ -3,6 +3,8 @@ mod compose;
 mod error;
 mod mail;
 mod reader;
+mod remind;
+mod search;
 mod sort;
 mod state;
 mod sync;
@@ -34,6 +36,7 @@ pub fn run() {
             app.manage(outbox.clone());
             // The outbox sends due mail now, so anything due while Comet was closed goes at launch.
             tauri::async_runtime::spawn(outbox.run());
+            tauri::async_runtime::spawn(remind::run(sync.clone()));
             // Background sync: once at launch, then every 60 seconds. The UI also asks on focus.
             tauri::async_runtime::spawn(async move {
                 loop {
@@ -72,6 +75,11 @@ pub fn run() {
             compose::outbox_list,
             compose::setting_get,
             compose::setting_set,
+            search::search_local,
+            search::search_gmail,
+            remind::thread_remind,
+            remind::thread_remind_cancel,
+            remind::reminders_list,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

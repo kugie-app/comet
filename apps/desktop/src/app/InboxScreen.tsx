@@ -1,0 +1,153 @@
+import { stackMeta } from "@comet/ui";
+import type { StackKind } from "@comet/ui";
+import { useEffect, useMemo } from "react";
+import type { Account, Thread, ThreadRef } from "../lib/types";
+import { act, plural } from "./actions";
+import { type Command, useScreenCommands } from "./commands";
+import { groupInbox, threadSender } from "./data";
+import { InboxView, type InboxItem, itemKey } from "./InboxView";
+import { useKeys } from "./keys";
+import { useSelection } from "./selection";
+
+const refOf = (t: Thread): ThreadRef => ({ account: t.accountId, id: t.id });
+
+export function InboxScreen({
+  threads,
+  accounts,
+  starred,
+  pinned,
+  onOpenStack,
+  onFollow,
+  onOpenThread,
+  returnKey,
+  onRemind,
+}: {
+  threads: Thread[];
+  accounts: Account[];
+  starred: boolean;
+  pinned: boolean;
+  onOpenStack: (kind: StackKind) => void;
+  onFollow: (account: string | null) => void;
+  onOpenThread: (ref: ThreadRef, list: ThreadRef[]) => void;
+  returnKey: string | null;
+  onRemind: (refs: ThreadRef[]) => void;
+}) {
+  const { people, stacks } = useMemo(
+    () => (starred ? { people: threads, stacks: [] } : groupInbox(threads)),
+    [threads, starred],
+  );
+  const items: InboxItem[] = useMemo(
+    () => [
+      ...people.map((thread) => ({ type: "thread" as const, thread })),
+      ...stacks.map((stack) => ({ type: "stack" as const, stack })),
+    ],
+    [people, stacks],
+  );
+  const sel = useSelection(items, itemKey, returnKey);
+  const cur = sel.current;
+
+  useEffect(() => {
+    onFollow(cur?.type === "thread" ? cur.thread.accountId : null);
+  }, [cur, onFollow]);
+
+  const refs = (item: InboxItem | undefined): ThreadRef[] =>
+    !item ? [] : item.type === "thread" ? [refOf(item.thread)] : item.stack.threads.map(refOf);
+
+  const open = (i: number) => {
+    const item = items[i];
+    sel.select(i);
+    if (item?.type === "stack") onOpenStack(item.stack.kind);
+    else if (item?.type === "thread") onOpenThread(refOf(item.thread), people.map(refOf));
+  };
+
+  useKeys({
+    j: sel.next,
+    arrowdown: sel.next,
+    k: sel.prev,
+    arrowup: sel.prev,
+    enter: () => open(sel.selected),
+    e: () => {
+      if (cur?.type !== "thread") return;
+      sel.release();
+      void act(refs(cur), starred ? "unstar" : "archive", starred ? "Unstarred" : "Archived");
+    },
+    "shift+e": () => {
+      if (cur?.type !== "stack") return;
+      const r = refs(cur);
+      sel.release();
+      void act(r, "archive", `Archived ${plural(r.length, "message")}`);
+    },
+    s: () => {
+      if (cur?.type !== "thread") return;
+      void act(refs(cur), cur.thread.starred ? "unstar" : "star", cur.thread.starred ? "Unstarred" : "Starred");
+    },
+    "#": () => {
+      if (!cur) return;
+      const r = refs(cur);
+      sel.release();
+      void act(r, "trash", r.length > 1 ? `Moved ${plural(r.length, "message")} to Trash` : "Moved to Trash");
+    },
+    u: () => {
+      if (cur?.type !== "thread") return;
+      void act(refs(cur), cur.thread.unread ? "markRead" : "markUnread");
+    },
+    "shift+u": () => {
+      if (cur?.type === "thread") void act(refs(cur), "markRead", "Marked as read");
+    },
+    h: () => {
+      if (cur?.type !== "thread") return;
+      sel.release();
+      onRemind(refs(cur));
+    },
+  });
+
+  const commands: Command[] = [];
+  if (cur?.type === "thread") {
+    const t = cur.thread;
+    commands.push(
+      { id: "open", group: "Actions", label: "Open conversation", icon: "mail", shortcut: "↵", run: () => open(sel.selected) },
+      {
+        id: "archive",
+        group: "Actions",
+        label: starred ? "Unstar conversation" : "Archive conversation",
+        icon: "archive",
+        shortcut: "E",
+        run: () => void act(refs(cur), starred ? "unstar" : "archive", starred ? "Unstarred" : "Archived"),
+      },
+      { id: "star", group: "Actions", label: t.starred ? "Unstar" : "Star", icon: "star", shortcut: "S", run: () => void act(refs(cur), t.starred ? "unstar" : "star") },
+      { id: "read", group: "Actions", label: "Mark as read and keep in inbox", icon: "check", shortcut: "⇧U", run: () => void act(refs(cur), "markRead", "Marked as read") },
+      { id: "unread", group: "Actions", label: "Mark as unread", icon: "mail", shortcut: "U", run: () => void act(refs(cur), "markUnread") },
+      { id: "remind", group: "Actions", label: "Remind me…", icon: "clock", shortcut: "H", run: () => onRemind(refs(cur)) },
+      { id: "trash", group: "Actions", label: "Move to Trash", icon: "trash", shortcut: "#", run: () => void act(refs(cur), "trash", "Moved to Trash") },
+    );
+  }
+  for (const st of stacks) {
+    const selectedStack = cur?.type === "stack" && cur.stack.kind === st.kind;
+    commands.push({
+      id: `archive-${st.kind}`,
+      group: "Actions",
+      label: `Archive the ${stackMeta[st.kind].label} stack · ${st.threads.length}`,
+      icon: stackMeta[st.kind].icon,
+      shortcut: selectedStack ? "⇧E" : undefined,
+      run: () => void act(st.threads.map(refOf), "archive", `Archived ${plural(st.threads.length, "message")}`),
+    });
+  }
+  useScreenCommands({
+    context: cur?.type === "thread" ? [threadSender(cur.thread), cur.thread.subject] : cur?.type === "stack" ? [stackMeta[cur.stack.kind].label] : null,
+    commands,
+  });
+
+  return (
+    <InboxView
+      people={people}
+      stacks={stacks}
+      accounts={accounts}
+      pinned={pinned}
+      selected={sel.selected}
+      onSelect={sel.select}
+      onOpen={open}
+      starredView={starred}
+    />
+  );
+}
+

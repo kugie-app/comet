@@ -89,7 +89,7 @@ impl Syncer {
     }
 
     /// Fetches and stores messages by id, emitting progress as it goes.
-    async fn fetch_messages(&self, account: &str, ids: Vec<String>) -> Result<Vec<(String, String)>, Error> {
+    pub(crate) async fn fetch_messages(&self, account: &str, ids: Vec<String>) -> Result<Vec<(String, String)>, Error> {
         let total = ids.len();
         let sem = Arc::new(Semaphore::new(FETCH_CONCURRENCY));
         let mut tasks = tokio::task::JoinSet::new();

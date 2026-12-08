@@ -32,6 +32,7 @@ export function resetFixtures() {
   Object.assign(db, fresh());
   allowedImages.clear();
   settings.clear();
+  reminders.clear();
   for (const o of outbox.values()) clearTimeout(o.timer);
   outbox.clear();
 }
@@ -52,6 +53,17 @@ function account(id: string, name: string, color: number, position: number): Acc
 
 const allowedImages = new Set<string>();
 const settings = new Map<string, string>();
+const reminders = new Map<string, number>();
+
+function fixtureSearch(query: string): Thread[] {
+  const from = [...query.matchAll(/from:(\S+)/g)].map((m) => m[1]!.toLowerCase());
+  const text = query.replace(/from:\S+/g, "").trim().toLowerCase();
+  return db.threads.filter((t) => {
+    const okFrom = from.every((f) => t.lastFromEmail.toLowerCase().includes(f) || t.lastFromName.toLowerCase().includes(f));
+    const okText = !text || `${t.subject} ${t.snippet} ${t.lastFromName}`.toLowerCase().includes(text);
+    return okFrom && okText;
+  });
+}
 const outbox = new Map<string, { draft: Draft; sendAt: number; summary: string; timer: ReturnType<typeof setTimeout> }>();
 let nextId = 0;
 
@@ -205,6 +217,30 @@ const handlers: Handlers = {
     return o.draft;
   },
   outbox_list: () => [...outbox.entries()].map(([id, o]) => ({ id, sendAt: o.sendAt, summary: o.summary })),
+  search_local: ({ query }) => fixtureSearch(query),
+  search_gmail: async ({ query }) => {
+    await delay(300);
+    return fixtureSearch(query);
+  },
+  thread_remind: ({ account, id, until }) => {
+    const t = db.threads.find((x) => x.accountId === account && x.id === id);
+    if (t) t.inInbox = false;
+    reminders.set(`${account}/${id}`, until);
+    emit("mail-changed");
+    return null;
+  },
+  thread_remind_cancel: ({ account, id }) => {
+    reminders.delete(`${account}/${id}`);
+    const t = db.threads.find((x) => x.accountId === account && x.id === id);
+    if (t) t.inInbox = true;
+    emit("mail-changed");
+    return null;
+  },
+  reminders_list: () =>
+    [...reminders.entries()].map(([k, until]) => {
+      const [account, id] = k.split("/") as [string, string];
+      return { account, id, until, subject: db.threads.find((t) => t.id === id)?.subject ?? "" };
+    }),
   setting_get: ({ key }) => settings.get(key) ?? null,
   setting_set: ({ key, value }) => {
     settings.set(key, value);
