@@ -7,9 +7,9 @@ describe("App", () => {
     window.location.hash = "";
   });
 
-  it("renders the Comet shell", () => {
+  it("opens on the inbox", async () => {
     render(<App />);
-    expect(screen.getByRole("heading", { name: "Comet" })).toBeInTheDocument();
+    expect(await screen.findByText("Daniel Okafor")).toBeInTheDocument();
   });
 
   it("renders the component kit at #/kit", () => {

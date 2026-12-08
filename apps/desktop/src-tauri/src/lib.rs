@@ -46,6 +46,7 @@ pub fn run() {
             mail::thread_get,
             mail::threads_act,
             mail::sync_now,
+            mail::cache_stats,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

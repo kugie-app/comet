@@ -1,5 +1,6 @@
 import { Toaster, TooltipProvider } from "@comet/ui";
 import { useEffect, useState } from "react";
+import { Shell } from "./app/Shell";
 import { Kit } from "./kit/Kit";
 
 function useHash() {
@@ -19,9 +20,7 @@ export default function App() {
       {hash === "#/kit" ? (
         <Kit />
       ) : (
-        <main className="flex h-full items-center justify-center">
-          <h1 className="text-title font-medium text-ink">Comet</h1>
-        </main>
+        <Shell />
       )}
       <Toaster />
     </TooltipProvider>

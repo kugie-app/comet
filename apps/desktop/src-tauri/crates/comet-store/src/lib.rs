@@ -887,6 +887,10 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn message_count(&self) -> Result<i64> {
+        Ok(self.conn.query_row("SELECT count(*) FROM messages", [], |r| r.get(0))?)
+    }
+
     pub fn unread_conversations(&self) -> Result<i64> {
         Ok(self.conn.query_row(
             "SELECT count(*) FROM threads WHERE in_inbox = 1 AND unread = 1 AND kind = 'person'",

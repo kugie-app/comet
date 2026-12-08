@@ -88,3 +88,14 @@ pub async fn sync_now(sync: State<'_, Arc<Syncer>>) -> CmdResult<()> {
     tauri::async_runtime::spawn(async move { sync.sync_all().await });
     Ok(())
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheStats {
+    pub messages: i64,
+}
+
+#[tauri::command]
+pub fn cache_stats(state: State<'_, Arc<AppState>>) -> CmdResult<CacheStats> {
+    Ok(CacheStats { messages: state.store().message_count()? })
+}
