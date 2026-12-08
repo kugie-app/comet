@@ -4,8 +4,8 @@ import { useCallback, useMemo, useState } from "react";
  * Keyboard selection over a list that changes under it (archive, sync). The selection sticks to
  * the same item by key; when that item leaves, it stays at the same index.
  */
-export function useSelection<T>(items: T[], keyOf: (t: T) => string) {
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+export function useSelection<T>(items: T[], keyOf: (t: T) => string, initialKey: string | null = null) {
+  const [selectedKey, setSelectedKey] = useState<string | null>(initialKey);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const selected = useMemo(() => {
     if (items.length === 0) return -1;

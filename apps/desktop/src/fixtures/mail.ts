@@ -49,6 +49,7 @@ const seeds: Seed[] = [
     unread: true,
     count: 3,
     participants: ["Ayu Pratiwi", "You"],
+    html: `<p>Hi both,</p><p>I left two comments on the payment terms, mostly about the second milestone. If we pay 40% on design sign-off instead of 30%, the January cash flow works for us. Bima, the 6th is fine for kickoff.</p><p>Updated draft attached. If this looks right, I'll send it for signatures on Wednesday.</p><p style="color:#8a8f98">Ayu</p><img src="https://lumenlegal.example/logo.png" width="120"><img src="https://lumenlegal.example/linkedin.png" width="16"><img src="https://lumenlegal.example/x.png" width="16"><img src="https://t.lumenlegal.example/o.gif" width="1" height="1">`,
     attachments: [{ filename: "Contract-January-v3.pdf", mime: "application/pdf", size: 219_136 }],
   },
   {
@@ -178,7 +179,9 @@ export function buildFixtureMail(now: number): { threads: Thread[]; messages: Me
         snippet: isLast ? s.body.split("\n")[0]! : "Attached is v2 with the milestone split we discussed.",
         bodyText: isLast ? s.body : "Attached is v2 with the milestone split we discussed. Let me know about the payment terms.",
         bodyHtml:
-          s.kind === "newsletters"
+          isLast && s.html
+            ? s.html
+            : s.kind === "newsletters"
             ? `<div style="font-family:Georgia,serif;max-width:560px"><h1>${s.subject}</h1><img src="https://images.example/banner.png" width="560"><p>${s.body}</p><img src="https://track.example/pixel.gif" width="1" height="1"></div>`
             : null,
         labels,

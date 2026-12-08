@@ -215,3 +215,33 @@ async fn synced_mail_is_sorted_and_senders_can_be_moved() {
     crate::sort::move_sender(&sync.state, "ayu@lumen.example", "muted").unwrap();
     assert!(!sync.state.store().thread(ME, "t1").unwrap().unwrap().in_inbox, "muting archives");
 }
+
+#[tokio::test]
+async fn the_reader_fetches_inline_images_and_attachments() {
+    let (server, state, _secrets) = fake_google().await;
+    state.auth.store_refresh_token(ME, "rt").unwrap();
+    state.store().upsert_account(&Account::new(ME, 0)).unwrap();
+    Mock::given(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"access_token": "at", "expires_in": 3599})))
+        .mount(&server)
+        .await;
+    let mime_text = "From: Ayu <ayu@lumen.example>\r\nTo: you@kugie.app\r\nSubject: Logo\r\nMIME-Version: 1.0\r\n\
+Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/html\r\n\r\n<p><img src=\"cid:logo@x\"></p>\r\n\
+--b\r\nContent-Type: image/png\r\nContent-ID: <logo@x>\r\nContent-Disposition: inline\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw==\r\n\
+--b\r\nContent-Type: application/pdf; name=\"Contract.pdf\"\r\nContent-Disposition: attachment; filename=\"Contract.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0=\r\n--b--\r\n";
+    let v = json!({ "id": "m1", "threadId": "t1", "labelIds": ["INBOX"], "snippet": "", "internalDate": "1765180800000", "raw": encode_raw(mime_text.as_bytes()) });
+    let raw: comet_gmail::api::RawMessage = serde_json::from_value(v.clone()).unwrap();
+    state.store().upsert_message(&mime::parse(ME, &raw).unwrap()).unwrap();
+    mount_message(&server, v).await;
+
+    let images = crate::reader::inline_images(&state, ME, "m1").await.unwrap();
+    assert_eq!(images.get("logo@x").map(String::as_str), Some("data:image/png;base64,iVBORw=="));
+
+    let dir = std::env::temp_dir().join(format!("comet-att-{}", std::process::id()));
+    let m = state.store().message(ME, "m1").unwrap().unwrap();
+    let pdf = m.attachments.iter().find(|a| a.filename == "Contract.pdf").expect("pdf listed");
+    let path = crate::reader::fetch_attachment(&state, ME, "m1", pdf.index, &dir).await.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"%PDF-");
+    assert!(path.ends_with("m1/Contract.pdf"));
+    std::fs::remove_dir_all(dir).unwrap();
+}

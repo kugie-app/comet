@@ -1,6 +1,6 @@
 import type { ChipAccount, StackKind } from "@comet/ui";
-import { toast } from "@comet/ui";
-import { useEffect, useMemo, useState } from "react";
+import { stackMeta, toast } from "@comet/ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { call, inTauri } from "../lib/ipc";
 import type { Account, Thread, ThreadRef } from "../lib/types";
 import { errorMessage } from "../lib/types";
@@ -11,9 +11,11 @@ import { InboxView, type InboxItem, itemKey } from "./InboxView";
 import { useKeys } from "./keys";
 import { useSelection } from "./selection";
 import { entryKey, groupBySender, type SenderGroup, StackView, stackEntries } from "./StackView";
+import { ThreadScreen } from "./ThreadScreen";
 import { TitleBar } from "./TitleBar";
 
-export type Route = { name: "inbox" } | { name: "stack"; kind: StackKind };
+export type ListRoute = { name: "inbox" } | { name: "stack"; kind: StackKind };
+export type Route = ListRoute | { name: "thread"; ref: ThreadRef; list: ThreadRef[]; back: ListRoute };
 
 const INBOX_HINTS: Hint[] = [
   { keys: ["J", "K"], label: "move" },
@@ -29,12 +31,25 @@ const STACK_HINTS: Hint[] = [
   { keys: ["U"], label: "unsubscribe sender" },
 ];
 
-/** Fixture mode only: `?stack=<kind>` opens a stack on load, for screenshots. */
+/** Fixture mode only: `?stack=<kind>` or `?thread=<account>/<id>` opens a screen on load, for screenshots. */
 function initialRoute(): Route {
   if (inTauri) return { name: "inbox" };
-  const kind = new URLSearchParams(window.location.search).get("stack");
+  const q = new URLSearchParams(window.location.search);
+  const thread = q.get("thread");
+  if (thread) {
+    const [account, id] = thread.split("/") as [string, string];
+    return { name: "thread", ref: { account, id }, list: [], back: { name: "inbox" } };
+  }
+  const kind = q.get("stack");
   return kind ? { name: "stack", kind: kind as StackKind } : { name: "inbox" };
 }
+
+const THREAD_HINTS: Hint[] = [
+  { keys: ["R", "F"], label: "reply · forward" },
+  { keys: ["E"], label: "archive" },
+  { keys: ["I"], label: "load images" },
+  { keys: ["Esc"], label: "back to inbox" },
+];
 
 const refOf = (t: Thread): ThreadRef => ({ account: t.accountId, id: t.id });
 
@@ -58,6 +73,11 @@ export function Shell() {
     return () => window.removeEventListener("focus", on);
   }, []);
 
+  const threadAccount = route.name === "thread" ? route.ref.account : null;
+  useEffect(() => {
+    if (threadAccount) setFollowing(threadAccount);
+  }, [threadAccount]);
+
   const chipAccounts = (accounts ?? []).map(chipAccount);
   const pinned = chipAccounts.find((a) => a.id === pinnedId) ?? null;
   const current: ChipAccount | null = chipAccounts.find((a) => a.id === following) ?? null;
@@ -70,6 +90,27 @@ export function Shell() {
     if (a.position < 9) globalKeys[`ctrl+${a.position + 1}`] = () => setPinnedId(a.id);
   }
   useKeys(globalKeys);
+
+  const openThread = useCallback(
+    (ref: ThreadRef, list: ThreadRef[]) =>
+      setRoute((r) => ({ name: "thread", ref, list, back: r.name === "thread" ? r.back : r })),
+    [],
+  );
+  // Coming back to a list puts the cursor on the conversation or stack you left from.
+  const [returnKey, setReturnKey] = useState<string | null>(null);
+  const back = useCallback(
+    () =>
+      setRoute((r) => {
+        if (r.name === "thread") {
+          setReturnKey(`${r.ref.account}/${r.ref.id}`);
+          return r.back;
+        }
+        if (r.name === "stack") setReturnKey(`stack/${r.kind}`);
+        return { name: "inbox" };
+      }),
+    [],
+  );
+  const accountName = (id: string) => accounts?.find((a) => a.id === id)?.name ?? id;
 
   const people = useMemo(() => (threads ? groupInbox(threads).people : []), [threads]);
   const ready = threads !== null && accounts !== null;
@@ -91,12 +132,24 @@ export function Shell() {
       />
       {!ready ? (
         <div className="flex-1" />
+      ) : route.name === "thread" ? (
+        <ThreadScreen
+          threadRef={route.ref}
+          list={route.list}
+          crumb={route.back.name === "stack" ? stackMeta[route.back.kind].label : tab === "starred" ? "Starred" : "Inbox"}
+          accountName={accountName}
+          onNavigate={(ref) => setRoute((r) => (r.name === "thread" ? { ...r, ref } : r))}
+          onBack={back}
+          onReply={() => {}}
+        />
       ) : route.name === "stack" ? (
         <StackScreen
           kind={route.kind}
           threads={threads}
-          onBack={() => setRoute({ name: "inbox" })}
+          onBack={back}
           onFollow={setFollowing}
+          onOpenThread={openThread}
+          returnKey={returnKey}
         />
       ) : (
         <InboxScreen
@@ -106,9 +159,11 @@ export function Shell() {
           pinned={!!pinned}
           onOpenStack={(kind) => setRoute({ name: "stack", kind })}
           onFollow={setFollowing}
+          onOpenThread={openThread}
+          returnKey={returnKey}
         />
       )}
-      <Footer hints={route.name === "stack" ? STACK_HINTS : INBOX_HINTS} cached={cached} progress={progress} />
+      <Footer hints={route.name === "thread" ? THREAD_HINTS : route.name === "stack" ? STACK_HINTS : INBOX_HINTS} cached={cached} progress={progress} />
     </div>
   );
 }
@@ -120,6 +175,8 @@ function InboxScreen({
   pinned,
   onOpenStack,
   onFollow,
+  onOpenThread,
+  returnKey,
 }: {
   threads: Thread[];
   accounts: Account[];
@@ -127,6 +184,8 @@ function InboxScreen({
   pinned: boolean;
   onOpenStack: (kind: StackKind) => void;
   onFollow: (account: string | null) => void;
+  onOpenThread: (ref: ThreadRef, list: ThreadRef[]) => void;
+  returnKey: string | null;
 }) {
   const { people, stacks } = useMemo(
     () => (starred ? { people: threads, stacks: [] } : groupInbox(threads)),
@@ -139,7 +198,7 @@ function InboxScreen({
     ],
     [people, stacks],
   );
-  const sel = useSelection(items, itemKey);
+  const sel = useSelection(items, itemKey, returnKey);
   const cur = sel.current;
 
   useEffect(() => {
@@ -153,6 +212,7 @@ function InboxScreen({
     const item = items[i];
     sel.select(i);
     if (item?.type === "stack") onOpenStack(item.stack.kind);
+    else if (item?.type === "thread") onOpenThread(refOf(item.thread), people.map(refOf));
   };
 
   useKeys({
@@ -207,16 +267,20 @@ function StackScreen({
   threads,
   onBack,
   onFollow,
+  onOpenThread,
+  returnKey,
 }: {
   kind: StackKind;
   threads: Thread[];
   onBack: () => void;
   onFollow: (account: string | null) => void;
+  onOpenThread: (ref: ThreadRef, list: ThreadRef[]) => void;
+  returnKey: string | null;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const groups = useMemo(() => groupBySender(threads.filter((t) => t.kind === kind)), [threads, kind]);
   const entries = useMemo(() => stackEntries(groups, expanded), [groups, expanded]);
-  const sel = useSelection(entries, entryKey);
+  const sel = useSelection(entries, entryKey, returnKey);
   const cur = sel.current;
 
   useEffect(() => {
@@ -263,6 +327,7 @@ function StackScreen({
     const e = entries[i];
     sel.select(i);
     if (e?.type === "more") setExpanded((s) => new Set(s).add(e.group.email));
+    else if (e?.type === "thread") onOpenThread(refOf(e.thread), all.map(refOf));
   };
 
   useKeys({

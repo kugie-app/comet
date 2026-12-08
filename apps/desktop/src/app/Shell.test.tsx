@@ -46,7 +46,6 @@ describe("Open stack", () => {
     render(<Shell />);
     const row = (await screen.findByText("Notifications")).closest("[role=option]")!;
     fireEvent.click(row);
-    press("Enter", { code: "Enter" });
     await screen.findByText(/messages from \d+ senders/);
   };
 
@@ -65,5 +64,43 @@ describe("Open stack", () => {
     await waitFor(() => expect(screen.queryByText("Notifications")).not.toBeInTheDocument());
     press("z");
     await screen.findByText("Notifications");
+  });
+});
+
+describe("Thread reader", () => {
+  const openAyu = async () => {
+    render(<Shell />);
+    await screen.findByText("Daniel Okafor");
+    press("j");
+    press("Enter", { code: "Enter" });
+    await screen.findByRole("heading", { name: "Contract draft for January" });
+  };
+
+  it("opens with Enter, shows position, blocked images and attachments", async () => {
+    await openAyu();
+    expect(screen.getByText("2 of 4")).toBeInTheDocument();
+    await screen.findByText("3 remote images blocked");
+    expect(screen.getByText("Contract-January-v3.pdf")).toBeInTheDocument();
+    expect(screen.getByText("214 KB · Quick Look ␣")).toBeInTheDocument();
+    press("i");
+    await waitFor(() => expect(screen.queryByText("3 remote images blocked")).not.toBeInTheDocument());
+  });
+
+  it("goes back with Esc to the same row, and j moves to the next conversation", async () => {
+    await openAyu();
+    press("j");
+    await screen.findByText("3 of 4");
+    press("Escape", { code: "Escape" });
+    await screen.findByText("Daniel Okafor");
+    const selected = screen.getAllByRole("option").find((o) => o.getAttribute("aria-selected") === "true");
+    expect(selected?.textContent).not.toContain("Ayu Pratiwi");
+    expect(selected?.textContent).not.toContain("Daniel Okafor");
+  });
+
+  it("archives with e and moves on to the next conversation", async () => {
+    await openAyu();
+    press("e");
+    await screen.findByText("3 of 4");
+    expect(screen.queryByRole("heading", { name: "Contract draft for January" })).not.toBeInTheDocument();
   });
 });
