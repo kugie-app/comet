@@ -248,6 +248,14 @@ impl Syncer {
             self.after_store(&touched);
             self.changed();
         }
+        // Only incremental sync notifies: a first sync of years of mail must stay quiet.
+        let fresh = {
+            let store = self.state.store();
+            if crate::desktop::notifications_on(&store) { crate::desktop::people_mail(&store, account, &new_ids) } else { vec![] }
+        };
+        if !fresh.is_empty() {
+            (self.emit)("people-mail", serde_json::to_value(&fresh).unwrap_or_default());
+        }
         Ok(())
     }
 
