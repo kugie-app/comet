@@ -20,6 +20,10 @@ pub enum Error {
     NotConnected,
     #[error("Gmail returned {status}: {message}")]
     Api { status: u16, message: String },
+    /// Gmail's per-user quota ran out (a 429, or a 403 saying "Quota exceeded"). It refills
+    /// within a minute.
+    #[error("Gmail asked Comet to slow down. Syncing picks up again in a minute.")]
+    RateLimited,
     #[error("Gmail history is too old; a full resync is needed")]
     HistoryExpired,
     #[error(transparent)]
@@ -40,6 +44,7 @@ impl Error {
         match self {
             Error::Http(e) => e.is_timeout() || e.is_connect() || e.is_request(),
             Error::Api { status, .. } => *status == 429 || *status >= 500,
+            Error::RateLimited => true,
             Error::Io(_) => true,
             _ => false,
         }
