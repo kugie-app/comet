@@ -1,0 +1,158 @@
+use super::*;
+
+fn msg(id: &str, thread: &str, from: &str, labels: &[&str], date: i64) -> Message {
+    Message {
+        account_id: "you@kugie.app".into(),
+        id: id.into(),
+        thread_id: thread.into(),
+        internal_date: date,
+        from: Addr { name: from.split('@').next().unwrap().into(), email: from.into() },
+        to: vec![Addr { name: "You".into(), email: "you@kugie.app".into() }],
+        subject: format!("Subject {thread}"),
+        snippet: format!("snippet {id}"),
+        body_text: Some(format!("Body of {id} about the January contract")),
+        labels: labels.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    }
+}
+
+fn store() -> Store {
+    let s = Store::open_in_memory().unwrap();
+    s.upsert_account(&Account::new("you@kugie.app", 0)).unwrap();
+    s
+}
+
+#[test]
+fn new_accounts_are_named_from_their_domain() {
+    let w = Account::new("You@Kugie.app", 0);
+    assert_eq!((w.id.as_str(), w.name.as_str(), w.domain.as_str()), ("you@kugie.app", "Work", "kugie.app"));
+    assert_eq!(Account::new("you@gmail.com", 1).name, "Personal");
+}
+
+#[test]
+fn threads_aggregate_their_messages() {
+    let s = store();
+    s.upsert_message(&msg("m1", "t1", "ayu@lumen.id", &["INBOX"], 1000)).unwrap();
+    s.upsert_message(&msg("m2", "t1", "you@kugie.app", &["SENT"], 2000)).unwrap();
+    s.upsert_message(&msg("m3", "t1", "ayu@lumen.id", &["INBOX", "UNREAD"], 3000)).unwrap();
+    let t = s.thread("you@kugie.app", "t1").unwrap().unwrap();
+    assert_eq!(t.message_count, 3);
+    assert_eq!(t.last_date, 3000);
+    assert!(t.unread && t.in_inbox);
+    assert_eq!(t.participants, vec!["ayu", "You"]);
+    assert_eq!(t.snippet, "snippet m3");
+    assert_eq!(s.threads(View::Inbox, None).unwrap().len(), 1);
+}
+
+#[test]
+fn archiving_removes_a_thread_from_the_inbox() {
+    let s = store();
+    s.upsert_message(&msg("m1", "t1", "ayu@lumen.id", &["INBOX", "UNREAD"], 1000)).unwrap();
+    s.upsert_message(&msg("m2", "t2", "bima@lumen.id", &["INBOX"], 2000)).unwrap();
+    let touched = s.modify_thread_labels("you@kugie.app", "t1", &[], &["INBOX", "UNREAD"]).unwrap();
+    assert_eq!(touched, vec!["m1"]);
+    let inbox = s.threads(View::Inbox, None).unwrap();
+    assert_eq!(inbox.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), vec!["t2"]);
+    s.modify_thread_labels("you@kugie.app", "t2", &["STARRED"], &[]).unwrap();
+    assert_eq!(s.threads(View::Starred, None).unwrap().len(), 1);
+}
+
+#[test]
+fn sent_mail_records_correspondents() {
+    let s = store();
+    let mut sent = msg("m1", "t1", "you@kugie.app", &["SENT"], 1000);
+    sent.to = vec![Addr { name: "Ayu".into(), email: "Ayu@Lumen.id".into() }];
+    s.upsert_message(&sent).unwrap();
+    assert!(s.is_correspondent("ayu@lumen.id").unwrap());
+    assert!(!s.is_correspondent("news@weekly.example").unwrap());
+}
+
+#[test]
+fn deleting_an_account_clears_its_cache() {
+    let s = store();
+    s.upsert_message(&msg("m1", "t1", "ayu@lumen.id", &["INBOX"], 1000)).unwrap();
+    s.delete_account("you@kugie.app").unwrap();
+    assert!(s.threads(View::Inbox, None).unwrap().is_empty());
+    assert!(s.search("january", 10).unwrap().is_empty());
+    assert!(s.accounts().unwrap().is_empty());
+}
+
+#[test]
+fn search_matches_prefixes_across_fields() {
+    let s = store();
+    s.upsert_message(&msg("m1", "t1", "ayu@lumen.id", &["INBOX"], 1000)).unwrap();
+    let mut other = msg("m2", "t2", "bima@lumen.id", &["INBOX"], 2000);
+    other.body_text = None;
+    other.body_html = Some("<style>p{}</style><p>Invoice&nbsp;<b>December</b></p>".into());
+    s.upsert_message(&other).unwrap();
+    assert_eq!(s.search("janu", 10).unwrap()[0].message_id, "m1");
+    assert_eq!(s.search("decem", 10).unwrap()[0].message_id, "m2");
+    assert_eq!(s.search("ayu", 10).unwrap()[0].message_id, "m1");
+    assert!(s.search("\"); DROP", 10).unwrap().is_empty());
+}
+
+#[test]
+fn html_to_text_strips_tags_and_styles() {
+    assert_eq!(html_to_text("<style>a{}</style><p>Hi&nbsp;<b>there</b></p>"), "Hi there");
+}
+
+#[test]
+fn labels_update_from_history() {
+    let s = store();
+    s.upsert_message(&msg("m1", "t1", "ayu@lumen.id", &["INBOX", "UNREAD"], 1000)).unwrap();
+    assert!(s.set_labels("you@kugie.app", "m1", &["INBOX".into()]).unwrap());
+    assert!(!s.thread("you@kugie.app", "t1").unwrap().unwrap().unread);
+    assert!(!s.set_labels("you@kugie.app", "missing", &[]).unwrap());
+    s.delete_message("you@kugie.app", "m1").unwrap();
+    assert!(s.thread("you@kugie.app", "t1").unwrap().is_none());
+}
+
+#[test]
+fn queues_return_due_items() {
+    let s = store();
+    s.add_outbox(&OutboxItem {
+        id: "o1".into(),
+        account_id: "you@kugie.app".into(),
+        send_at: 5000,
+        raw: b"raw".to_vec(),
+        thread_id: None,
+        draft_id: None,
+        summary: "To Ayu: Contract".into(),
+        state: "scheduled".into(),
+        error: None,
+    })
+    .unwrap();
+    assert!(s.due_outbox(4000).unwrap().is_empty());
+    assert_eq!(s.due_outbox(6000).unwrap().len(), 1);
+    s.set_outbox_state("o1", "sent", None).unwrap();
+    assert!(s.due_outbox(6000).unwrap().is_empty());
+
+    s.add_snooze(&Snooze { account_id: "you@kugie.app".into(), thread_id: "t1".into(), until: 5000 }).unwrap();
+    assert_eq!(s.due_snoozes(6000).unwrap().len(), 1);
+    s.remove_snooze("you@kugie.app", "t1").unwrap();
+    assert!(s.snoozes().unwrap().is_empty());
+}
+
+#[test]
+fn overrides_settings_and_usage_round_trip() {
+    let s = store();
+    s.set_sender_override("News@Weekly.example", "newsletters").unwrap();
+    assert_eq!(s.sender_override("news@weekly.example").unwrap().as_deref(), Some("newsletters"));
+    s.set_setting("ai.enabled", "true").unwrap();
+    assert_eq!(s.setting("ai.enabled").unwrap().as_deref(), Some("true"));
+    s.allow_images("ayu@lumen.id").unwrap();
+    assert!(s.images_allowed("AYU@lumen.id").unwrap());
+    s.log_ai_usage(&AiUsage {
+        at: 10,
+        account_id: Some("you@kugie.app".into()),
+        feature: "sorting".into(),
+        model: "typesafe/jev-1.13".into(),
+        input_tokens: 1200,
+        output_tokens: 40,
+        cost_usd: 0.0019,
+        emails: 12,
+        kept: 12,
+    })
+    .unwrap();
+    assert_eq!(s.ai_usage_since(0).unwrap().len(), 1);
+}
