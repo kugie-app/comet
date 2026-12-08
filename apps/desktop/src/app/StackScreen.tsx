@@ -59,11 +59,11 @@ export function StackScreen({
       if (r.how === "openPage") {
         const { openUrl } = await import("../lib/open");
         await openUrl(r.url);
-        toast(`${g.name} asks you to finish on their page. Opened it in your browser.`);
+        toast(`Finish unsubscribing from ${g.name} in your browser`);
       } else if (r.how === "unavailable") {
-        toast(`${g.name} has no unsubscribe link. Mute them instead.`);
+        toast(`${g.name} has no unsubscribe link. Try Mute.`);
       } else {
-        toast(`Unsubscribed from ${g.name} and archived their mail`);
+        toast(`Unsubscribed from ${g.name}, mail archived`);
       }
     } catch (e) {
       toast(errorMessage(e));
@@ -72,7 +72,7 @@ export function StackScreen({
   const mute = async (g: SenderGroup) => {
     sel.release();
     await call("sender_move", { email: g.email, kind: "muted" });
-    toast(`Muted ${g.name}. New mail from them skips the inbox.`, {
+    toast(`Muted ${g.name}`, {
       action: { label: "Undo", onClick: () => void call("sender_move", { email: g.email, kind }) },
     });
   };
