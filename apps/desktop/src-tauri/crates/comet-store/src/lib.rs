@@ -141,6 +141,8 @@ pub struct Thread {
     pub category: Option<String>,
     pub kind: String,
     pub kind_source: String,
+    /// The newest message carrying a List-Unsubscribe header, if any.
+    pub unsubscribe_id: Option<String>,
 }
 
 /// Which threads a list query returns.
@@ -209,7 +211,12 @@ pub struct SearchHit {
 }
 
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!("schema.sql")), M::up(include_str!("migration_2.sql"))])
+    Migrations::new(vec![
+        M::up(include_str!("schema.sql")),
+        M::up(include_str!("migration_2.sql")),
+        M::up("ALTER TABLE threads ADD COLUMN ai_pending INTEGER NOT NULL DEFAULT 0;"),
+        M::up("ALTER TABLE threads ADD COLUMN unsubscribe_id TEXT;"),
+    ])
 }
 
 pub struct Store {
@@ -217,7 +224,7 @@ pub struct Store {
 }
 
 const THREAD_COLS: &str = "account_id, id, subject, snippet, last_date, message_count, participants_json, \
-    last_from_email, last_from_name, unread, starred, in_inbox, category, kind, kind_source";
+    last_from_email, last_from_name, unread, starred, in_inbox, category, kind, kind_source, unsubscribe_id";
 
 fn thread_from_row(r: &rusqlite::Row) -> rusqlite::Result<Thread> {
     let participants: String = r.get(6)?;
@@ -237,6 +244,7 @@ fn thread_from_row(r: &rusqlite::Row) -> rusqlite::Result<Thread> {
         category: r.get(12)?,
         kind: r.get(13)?,
         kind_source: r.get(14)?,
+        unsubscribe_id: r.get(15)?,
     })
 }
 
@@ -600,16 +608,18 @@ impl Store {
         let in_trash = msgs.iter().all(|m| m.has("TRASH") || m.has("SPAM"));
         // Category comes from the newest message that has one.
         let category = msgs.iter().rev().find_map(|m| m.category());
+        let unsubscribe_id = msgs.iter().rev().find(|m| m.list_unsubscribe.is_some()).map(|m| m.id.clone());
         // Keep the classification already stored; the sorter updates it separately.
         conn.execute(
             "INSERT INTO threads (account_id, id, subject, snippet, last_date, message_count, participants_json,
-               last_from_email, last_from_name, unread, starred, in_inbox, in_trash, category)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+               last_from_email, last_from_name, unread, starred, in_inbox, in_trash, category, unsubscribe_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(account_id, id) DO UPDATE SET subject = excluded.subject, snippet = excluded.snippet,
                last_date = excluded.last_date, message_count = excluded.message_count,
                participants_json = excluded.participants_json, last_from_email = excluded.last_from_email,
                last_from_name = excluded.last_from_name, unread = excluded.unread, starred = excluded.starred,
-               in_inbox = excluded.in_inbox, in_trash = excluded.in_trash, category = excluded.category",
+               in_inbox = excluded.in_inbox, in_trash = excluded.in_trash, category = excluded.category,
+               unsubscribe_id = excluded.unsubscribe_id",
             params![
                 account_id,
                 thread_id,
@@ -625,6 +635,7 @@ impl Store {
                 in_inbox,
                 in_trash,
                 category,
+                unsubscribe_id,
             ],
         )?;
         Ok(())
@@ -675,10 +686,41 @@ impl Store {
 
     pub fn set_thread_kind(&self, account_id: &str, thread_id: &str, kind: &str, source: &str) -> Result<()> {
         self.conn.execute(
-            "UPDATE threads SET kind = ?3, kind_source = ?4 WHERE account_id = ?1 AND id = ?2",
+            "UPDATE threads SET kind = ?3, kind_source = ?4, ai_pending = 0 WHERE account_id = ?1 AND id = ?2",
             params![account_id, thread_id, kind, source],
         )?;
         Ok(())
+    }
+
+    /// Flags a thread the rules were unsure about, for the AI sorter.
+    pub fn mark_ai_pending(&self, account_id: &str, thread_id: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE threads SET ai_pending = 1 WHERE account_id = ?1 AND id = ?2",
+            params![account_id, thread_id],
+        )?;
+        Ok(())
+    }
+
+    /// Unsure inbox threads waiting for the AI sorter, newest first.
+    pub fn ai_pending_threads(&self, limit: usize) -> Result<Vec<Thread>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {THREAD_COLS} FROM threads WHERE ai_pending = 1 AND in_inbox = 1 ORDER BY last_date DESC LIMIT ?1"
+        ))?;
+        let rows = stmt.query_map([limit as i64], thread_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn clear_ai_pending(&self) -> Result<()> {
+        self.conn.execute("UPDATE threads SET ai_pending = 0 WHERE ai_pending = 1", [])?;
+        Ok(())
+    }
+
+    /// Every cached thread with mail from this sender.
+    pub fn threads_from_sender(&self, email: &str) -> Result<Vec<(String, String)>> {
+        let mut stmt =
+            self.conn.prepare("SELECT DISTINCT account_id, thread_id FROM messages WHERE from_email = ?1")?;
+        let rows = stmt.query_map([email.to_lowercase()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     // ---- sorting signals ----------------------------------------------------------------------

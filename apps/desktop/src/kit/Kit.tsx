@@ -182,8 +182,10 @@ export function Kit() {
               address="notifications@github.com"
               count={18}
               mark="G"
-              onArchiveAll={() => {}}
-              onUnsubscribe={() => {}}
+              actions={[
+                { label: "Archive 18", onClick: () => {} },
+                { label: "Unsubscribe", onClick: () => {} },
+              ]}
             />
             <StackMailRow unread subject="[kugie-app/comet] PR #1 Scaffold" snippet="All checks have passed" time="10:14" />
             <StackMailRow subject="[kugie-app/orbit] Dependabot: bump vite" snippet="Merged into main" time="Mon" />

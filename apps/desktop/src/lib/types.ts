@@ -51,7 +51,10 @@ export type Thread = {
   category: string | null;
   kind: ThreadKind;
   kindSource: "rules" | "ai" | "override";
+  unsubscribeId: string | null;
 };
+
+export type Unsubscribed = { how: "oneClick" } | { how: "email" } | { how: "openPage"; url: string } | { how: "unavailable" };
 
 export type Addr = { name: string; email: string };
 

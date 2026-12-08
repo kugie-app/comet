@@ -153,42 +153,71 @@ export function StackRow({
   );
 }
 
-// Paper: Component/SenderGroupHeader — inside an open stack; holds the bulk actions.
+// Paper: Component/SenderGroup — inside an open stack; holds the bulk actions. Groups after the
+// first get a hairline and 8px of air above.
 export function SenderGroupHeader({
   name,
   address,
   count,
   mark,
   markColor = "#24292f",
-  onArchiveAll,
-  onUnsubscribe,
+  actions = [],
+  divided,
 }: {
   name: string;
   address: string;
   count: number;
   mark: string;
   markColor?: string;
-  onArchiveAll?: () => void;
-  onUnsubscribe?: () => void;
+  actions?: { label: string; onClick: () => void }[];
+  divided?: boolean;
 }) {
   return (
-    <div className="flex h-10 shrink-0 items-center gap-3 pr-3 pl-1">
+    <div className={cn("flex h-10 shrink-0 items-center gap-3 pr-3", divided && "mt-2 border-t border-line")}>
       <Avatar initials={mark} color={markColor} size={14} />
       <span className="text-ui font-medium tracking-ui text-ink">{name}</span>
-      <span className="truncate text-meta text-ink-faint">
+      <span className="min-w-0 truncate text-meta text-ink-faint">
         {count} · {address}
       </span>
       <span className="flex-1" />
-      {onArchiveAll && (
-        <button type="button" onClick={onArchiveAll} className="text-meta font-medium text-ink-soft hover:text-ink-2">
-          Archive {count}
+      {actions.map((a) => (
+        <button
+          key={a.label}
+          type="button"
+          onClick={a.onClick}
+          className="shrink-0 text-meta font-medium text-ink-soft outline-none hover:text-ink-2"
+        >
+          {a.label}
         </button>
+      ))}
+    </div>
+  );
+}
+
+// Paper: "15 more from GitHub" — expands a sender group.
+export function MoreRow({
+  label,
+  selected,
+  onSelect,
+  onOpen,
+}: {
+  label: string;
+  selected?: boolean;
+  onSelect?: () => void;
+  onOpen?: () => void;
+}) {
+  return (
+    <div
+      role="option"
+      aria-selected={selected}
+      onMouseMove={onSelect}
+      onClick={onOpen}
+      className={cn(
+        "flex h-7 shrink-0 items-center rounded-row pr-3 pl-[30px] text-meta",
+        selected ? "bg-selected text-ink-soft" : "text-ink-faint hover:bg-hover",
       )}
-      {onUnsubscribe && (
-        <button type="button" onClick={onUnsubscribe} className="text-meta font-medium text-ink-soft hover:text-ink-2">
-          Unsubscribe
-        </button>
-      )}
+    >
+      {label}
     </div>
   );
 }

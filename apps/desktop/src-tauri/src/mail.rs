@@ -99,3 +99,38 @@ pub struct CacheStats {
 pub fn cache_stats(state: State<'_, Arc<AppState>>) -> CmdResult<CacheStats> {
     Ok(CacheStats { messages: state.store().message_count()? })
 }
+
+/// Moves every message from a sender to a stack, back to conversations, or mutes them.
+#[tauri::command]
+pub fn sender_move(app: tauri::AppHandle, state: State<'_, Arc<AppState>>, email: String, kind: String) -> CmdResult<usize> {
+    use tauri::Emitter;
+    if !crate::sort::KINDS.contains(&kind.as_str()) && kind != crate::sort::MUTED {
+        return Err(CmdError::invalid("Unknown stack"));
+    }
+    let n = crate::sort::move_sender(&state, &email, &kind)?;
+    let _ = app.emit("mail-changed", ());
+    Ok(n)
+}
+
+/// Unsubscribes from the sender of a message and archives their mail in the inbox.
+#[tauri::command]
+pub async fn sender_unsubscribe(
+    state: State<'_, Arc<AppState>>,
+    sync: State<'_, Arc<Syncer>>,
+    account: String,
+    message_id: String,
+) -> CmdResult<crate::unsubscribe::Unsubscribed> {
+    let m = state.store().message(&account, &message_id)?.ok_or_else(|| CmdError::invalid("Message not found"))?;
+    let result = crate::unsubscribe::unsubscribe(&state, &m).await?;
+    if !matches!(result, crate::unsubscribe::Unsubscribed::Unavailable) {
+        let threads: Vec<(String, String)> = state.store().threads_from_sender(&m.from.email)?;
+        let mut by_account: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for (a, t) in threads {
+            by_account.entry(a).or_default().push(t);
+        }
+        for (a, ids) in by_account {
+            sync.apply(&a, &ids, Action::Archive.op()).await?;
+        }
+    }
+    Ok(result)
+}

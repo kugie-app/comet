@@ -40,3 +40,30 @@ describe("Inbox", () => {
     await screen.findByText("Ayu Pratiwi");
   });
 });
+
+describe("Open stack", () => {
+  const openNotifications = async () => {
+    render(<Shell />);
+    const row = (await screen.findByText("Notifications")).closest("[role=option]")!;
+    fireEvent.click(row);
+    press("Enter", { code: "Enter" });
+    await screen.findByText(/messages from \d+ senders/);
+  };
+
+  it("opens with Enter, groups by sender and goes back with Esc", async () => {
+    await openNotifications();
+    expect(screen.getByText("GitHub")).toBeInTheDocument();
+    expect(screen.getAllByText(/^\d+ more from /).length).toBeGreaterThan(0);
+    press("Escape", { code: "Escape" });
+    await screen.findByText("Daniel Okafor");
+  });
+
+  it("archives the whole stack with ⇧E and brings it back with z", async () => {
+    await openNotifications();
+    press("E", { shiftKey: true });
+    await screen.findByText("Daniel Okafor");
+    await waitFor(() => expect(screen.queryByText("Notifications")).not.toBeInTheDocument());
+    press("z");
+    await screen.findByText("Notifications");
+  });
+});

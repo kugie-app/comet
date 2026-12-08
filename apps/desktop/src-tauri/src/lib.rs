@@ -4,6 +4,7 @@ mod mail;
 mod sort;
 mod state;
 mod sync;
+mod unsubscribe;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -47,6 +48,8 @@ pub fn run() {
             mail::threads_act,
             mail::sync_now,
             mail::cache_stats,
+            mail::sender_move,
+            mail::sender_unsubscribe,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
