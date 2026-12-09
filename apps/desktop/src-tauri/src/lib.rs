@@ -11,6 +11,7 @@ mod sort;
 mod state;
 mod sync;
 mod unsubscribe;
+mod update;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,6 +24,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -58,6 +60,7 @@ pub fn run() {
             // The outbox sends due mail now, so anything due while Comet was closed goes at launch.
             tauri::async_runtime::spawn(outbox.run());
             tauri::async_runtime::spawn(remind::run(sync.clone()));
+            tauri::async_runtime::spawn(update::run(app.handle().clone()));
             // Background sync: once at launch, then every 60 seconds. The UI also asks on focus.
             tauri::async_runtime::spawn(async move {
                 loop {
@@ -115,6 +118,7 @@ pub fn run() {
             ai::ai_write,
             ai::ai_summary,
             ai::ai_usage,
+            update::app_restart,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

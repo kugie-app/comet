@@ -311,3 +311,16 @@ describe("Command menu and shortcuts", () => {
     await screen.findByText("Daniel Okafor");
   });
 });
+
+describe("Updates", () => {
+  it("offers a restart once a new version has installed", async () => {
+    render(<Shell />);
+    await screen.findByText("Daniel Okafor");
+    const { fixtureEvents } = await import("../fixtures/backend");
+    act(() => {
+      fixtureEvents.dispatchEvent(new CustomEvent("update-ready", { detail: { version: "0.2.0" } }));
+    });
+    expect(await screen.findByText("Comet 0.2.0 is ready")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restart" })).toBeInTheDocument();
+  });
+});

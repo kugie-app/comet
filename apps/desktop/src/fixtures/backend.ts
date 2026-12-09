@@ -320,6 +320,7 @@ const handlers: Handlers = {
     return null;
   },
   sync_now: () => null,
+  app_restart: () => null,
   cache_stats: () => ({ messages: db.accounts.length === 0 ? 0 : 12_408 }),
   message_inline_images: () => ({}),
   attachment_open: async ({ mode }) => {

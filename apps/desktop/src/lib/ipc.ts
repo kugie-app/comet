@@ -43,6 +43,7 @@ type Commands = {
   thread_get: { args: { account: string; id: string }; result: ThreadDetail };
   threads_act: { args: { threads: ThreadRef[]; action: Action }; result: null };
   sync_now: { args: { wait?: boolean }; result: null };
+  app_restart: { args: Record<string, never>; result: null };
   cache_stats: { args: Record<string, never>; result: { messages: number } };
   sender_move: { args: { email: string; kind: ThreadKind | "muted" }; result: number };
   sender_unsubscribe: { args: { account: string; messageId: string }; result: Unsubscribed };
@@ -89,7 +90,7 @@ export async function call<C extends CommandName>(cmd: C, args?: Args<C>): Promi
   return fixtureCall(cmd, (args ?? {}) as Args<C>);
 }
 
-export type EventName = "oauth-started" | "accounts-changed" | "mail-changed" | "sync-progress" | "outbox-sent" | "outbox-failed" | "reminders-returned";
+export type EventName = "oauth-started" | "accounts-changed" | "mail-changed" | "sync-progress" | "outbox-sent" | "outbox-failed" | "reminders-returned" | "update-ready";
 
 export async function listen<T = unknown>(event: EventName, handler: (payload: T) => void): Promise<() => void> {
   if (inTauri) return tauriListen<T>(event, (e) => handler(e.payload));

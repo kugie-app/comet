@@ -100,6 +100,8 @@ pnpm --filter @comet/desktop tauri build --bundles app      # an unsigned .app
 
 The app icon's source is `apps/desktop/src-tauri/icons/source/comet.svg`; regenerate the set with `pnpm --filter @comet/desktop tauri icon apps/desktop/src-tauri/icons/source/comet-1024.png`.
 
+Releases are built, signed and notarized by CI from a version tag; see [RELEASING.md](RELEASING.md).
+
 ## Contributing
 
 Issues and pull requests are welcome. Please include screenshots or a short recording with any UI change.
