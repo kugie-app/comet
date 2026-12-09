@@ -8,7 +8,7 @@ Comet runs locally on your Mac. You connect Gmail with **your own Google OAuth c
 
 > **Status:** early development. Comet is being designed and built in the open.
 
-⭐ **If Comet is useful to you, [star it on GitHub](https://github.com/kugie-app/comet).** Stars help other people find it and tell us to keep building.
+**If Comet is useful to you, [star it on GitHub](https://github.com/kugie-app/comet).** Stars help other people find it and tell us to keep building.
 
 ## Inspired by Pino
 
