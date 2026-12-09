@@ -66,7 +66,7 @@ Every call is logged locally to power **Settings › AI usage**.
 
 ## Where your data lives
 
-Everything is in `~/Library/Application Support/app.kugie.comet/comet.db` (SQLite) and the Keychain (service `app.kugie.comet`). Disconnecting an account revokes its token at Google, deletes its Keychain entry and clears its cached mail.
+Everything is in `~/Library/Application Support/app.kugie.comet/comet.db` (SQLite) and one Keychain item (service `app.kugie.comet`, account `vault`) that holds the OAuth client, refresh tokens and AI key together. Comet reads it once per launch, so macOS asks for your Keychain password at most once, and only after an update. Disconnecting an account revokes its token at Google, deletes its Keychain entry and clears its cached mail.
 
 ## Stack
 
