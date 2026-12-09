@@ -127,6 +127,12 @@ export function Shell() {
       listen<OutboxSent>("outbox-sent", (e) =>
         toast(e.late ? `Sent late: ${e.summary}. It was due while Comet was closed.` : "Sent"),
       ),
+      listen<{ version: string }>("update-ready", (e) =>
+        toast(`Comet ${e.version} is ready`, {
+          duration: Infinity,
+          action: { label: "Restart", onClick: () => void call("app_restart") },
+        }),
+      ),
       listen<OutboxFailed>("outbox-failed", (e) => {
         const draft = e.draft ? (JSON.parse(e.draft) as Draft) : null;
         toast(`Couldn't send. ${e.error}`, {

@@ -43,6 +43,15 @@
     ],
     "macOS": {
       "minimumSystemVersion": "11.0"
+    },
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk5NjkzNTlGMEZDNzdGNDMKUldSRGY4Y1BuelZwbWNBSVVzYm1LVnFvbEpBUVhWaFRUL0tvOEtIaWJLcFFEZUpsYmJXdm9RcC8K",
+      "endpoints": [
+        "https://github.com/kugie-app/comet/releases/latest/download/latest.json"
+      ]
     }
   }
 }
