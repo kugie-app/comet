@@ -21,7 +21,7 @@ pub struct AppState {
 impl AppState {
     pub fn new(db: &Path) -> Result<Self, String> {
         let store = Store::open(db).map_err(|e| e.to_string())?;
-        let secrets: Arc<dyn Secrets> = Arc::new(Keychain);
+        let secrets: Arc<dyn Secrets> = Arc::new(Keychain::new());
         Ok(Self::with(store, secrets, Endpoints::default(), None))
     }
 
