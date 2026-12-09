@@ -4,13 +4,12 @@
 @source "../../../packages/ui/src";
 
 /*
- * Layout rule from Paper: the body column is 680 wide and its left edge lines up with the
- * "Inbox" tab text. The column centres in wide windows and never starts left of 300px, so the
- * title bar (traffic lights, 184px account chip, tabs) always fits before it.
+ * Layout rule from Paper 10: the body column is 680 wide and centred in the window, under the
+ * centred nav. Lists hang dates and stack icons in a 78px gutter left of it, so a column always
+ * keeps 96px on each side for that gutter.
  */
 :root {
-  --col-left: max(300px, calc((100vw - 680px) / 2));
-  --col-width: min(680px, calc(100vw - var(--col-left) - 40px));
+  --col-width: min(680px, calc(100vw - 192px));
 }
 
 /* Long URLs and unbroken strings wrap instead of running past their box, everywhere. Rows that
@@ -20,7 +19,7 @@ html {
 }
 
 .column {
-  margin-left: var(--col-left);
+  margin-inline: auto;
   width: var(--col-width);
 }
 

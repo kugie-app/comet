@@ -25,12 +25,41 @@ export function GroupLabel({ label, count, className }: { label: string; count?:
   );
 }
 
+// Paper 10: Component/SectionLabel — "WAITING ON YOU 4", small caps on the column edge.
+export function SectionLabel({
+  label,
+  count,
+  note,
+  className,
+}: {
+  label: string;
+  count?: number;
+  /** Quieter text after the count, e.g. "searching Gmail…". */
+  note?: string;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex h-8 items-center gap-2 text-key leading-3 font-medium text-ink-faint", className)}>
+      <span className="tracking-[0.08em] uppercase">{label}</span>
+      {count !== undefined && <span>{count.toLocaleString("en")}</span>}
+      {note && <span className="font-normal">· {note}</span>}
+    </div>
+  );
+}
+
+/**
+ * Rows hang into a 64px gutter left of the column (dates, stack icons) plus a 14px dot lane, so
+ * names line up with the column edge. Wrap a list of rows in `hang` to pull them out to it.
+ */
+export const HANG = "-ml-[78px]";
+
 export type ConversationRowProps = {
   sender: string;
   count?: number;
   subject: string;
   snippet: string;
-  time: string;
+  /** Shown in the gutter: the day, on the first row of each day. */
+  day?: string;
   unread?: boolean;
   selected?: boolean;
   starred?: boolean;
@@ -38,13 +67,13 @@ export type ConversationRowProps = {
   onOpen?: () => void;
 } & Omit<React.ComponentProps<"div">, "onSelect">;
 
-// Paper: Component/ConversationRow · unread | read | selected
+// Paper 10: Component/ConversationRow · unread | read | selected
 export function ConversationRow({
   sender,
   count,
   subject,
   snippet,
-  time,
+  day,
   unread,
   selected,
   starred,
@@ -61,35 +90,29 @@ export function ConversationRow({
       onMouseMove={onSelect}
       onClick={onOpen}
       className={cn(
-        "flex h-row shrink-0 items-center gap-3 rounded-row px-3 text-ui tracking-ui",
+        "flex h-row shrink-0 items-center rounded-row pr-3 text-ui tracking-ui",
         selected ? "bg-selected" : "hover:bg-hover",
         className,
       )}
       {...props}
     >
-      <span className={cn("size-1.5 shrink-0 rounded-full", unread && "bg-accent")} />
-      <span
-        className={cn(
-          "w-[150px] shrink-0 truncate",
-          unread ? "font-medium text-ink" : "text-ink-2",
-        )}
-      >
+      <span className="w-16 shrink-0 truncate pr-3.5 text-right text-meta text-ink-faint">{day}</span>
+      <span className="flex w-3.5 shrink-0 items-center">
+        <span className={cn("size-1.5 rounded-full", unread && "bg-accent")} />
+      </span>
+      <span className={cn("w-[168px] shrink-0 truncate pr-4 font-medium", unread || selected ? "text-ink" : "text-ink-2")}>
         {sender}
         {count && count > 1 ? <span className="font-normal text-ink-faint"> {count}</span> : null}
       </span>
-      <span className={cn("min-w-0 flex-1 truncate", unread ? "text-ink" : "text-ink-2")}>
-        {starred && <Icon name="star" size={11} className="mr-1.5 -mt-0.5 inline text-star" />}
+      <span className={cn("min-w-0 flex-1 truncate", unread || selected ? "text-ink" : "text-ink-2")}>
+        {starred && <Icon name="star" size={11} aria-label="Starred" className="mr-1.5 -mt-0.5 inline text-star" />}
         {subject}
-        {snippet && <span className="text-ink-faint"> — {snippet}</span>}
+        {snippet && <span className="ml-2 text-ink-faint">{snippet}</span>}
       </span>
-      {selected ? (
-        <span className="flex shrink-0 items-center gap-1">
+      {selected && (
+        <span className="flex shrink-0 items-center gap-1.5 pl-3">
+          <span className="text-meta text-ink-soft">Archive</span>
           <Kbd>E</Kbd>
-          <Kbd>S</Kbd>
-        </span>
-      ) : (
-        <span className={cn("w-11 shrink-0 text-right text-meta", unread ? "text-ink-soft" : "text-ink-faint")}>
-          {time}
         </span>
       )}
     </div>
@@ -106,7 +129,8 @@ export const stackMeta: Record<StackKind, { label: string; icon: IconName }> = {
   updates: { label: "Updates", icon: "updates" },
 };
 
-// Paper: Component/StackRow · rest | selected. Icon hangs left so the name shares the sender lane.
+// Paper 10: Component/StackRow · rest | selected. The icon sits in the gutter; the name shares
+// the sender lane.
 export function StackRow({
   kind,
   senders,
@@ -132,22 +156,24 @@ export function StackRow({
       onMouseMove={onSelect}
       onClick={onOpen}
       className={cn(
-        "flex h-row shrink-0 items-center gap-3 rounded-row pr-3 pl-1 text-ui tracking-ui",
+        "flex h-row shrink-0 items-center rounded-row pr-3 text-ui tracking-ui",
         selected ? "bg-selected" : "hover:bg-hover",
         className,
       )}
       {...props}
     >
-      <Icon name={meta.icon} className={selected ? "text-ink" : "text-ink-soft"} />
-      <span className={cn("w-[150px] shrink-0 font-medium", selected ? "text-ink" : "text-ink-2")}>{meta.label}</span>
-      <span className={cn("min-w-0 flex-1 truncate", selected ? "text-ink-soft" : "text-ink-faint")}>{senders}</span>
-      {selected ? (
-        <span className="flex shrink-0 items-center gap-1.5">
+      <span className="flex w-16 shrink-0 justify-end pr-3.5">
+        <Icon name={meta.icon} className={selected ? "text-ink-soft" : "text-ink-faint"} />
+      </span>
+      <span className="w-3.5 shrink-0" />
+      <span className={cn("shrink-0 font-medium", selected ? "text-ink" : "text-ink-2")}>{meta.label}</span>
+      <span className="shrink-0 pr-2.5 pl-2 text-ink-faint">{count.toLocaleString("en")}</span>
+      <span className={cn("min-w-0 flex-1 truncate", selected ? "text-ink-2" : "text-ink-soft")}>{senders}</span>
+      {selected && (
+        <span className="flex shrink-0 items-center gap-1.5 pl-3">
           <span className="text-meta text-ink-soft">Archive all</span>
           <Kbd>⇧E</Kbd>
         </span>
-      ) : (
-        <span className="w-11 shrink-0 text-right text-meta text-ink-soft">{count}</span>
       )}
     </div>
   );

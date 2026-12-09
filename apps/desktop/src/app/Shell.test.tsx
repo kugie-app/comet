@@ -25,13 +25,13 @@ describe("Inbox", () => {
   it("lists people first, then stacks, and moves with j/k", async () => {
     render(<Shell />);
     await screen.findByText("Daniel Okafor");
-    expect(screen.getByRole("heading").textContent).toContain("4 people are waiting on you");
+    expect(screen.getByText("Waiting on you").parentElement?.textContent).toBe("Waiting on you4");
     expect(screen.getByText("Newsletters")).toBeInTheDocument();
     const selected = () => screen.getAllByRole("option").find((o) => o.getAttribute("aria-selected") === "true");
     expect(selected()?.textContent).toContain("Daniel Okafor");
     press("j");
     expect(selected()?.textContent).toContain("Ayu Pratiwi");
-    // The chip follows the selected row's account.
+    // The avatar follows the selected row's account.
     expect(screen.getByRole("button", { name: "Account: Work" })).toBeInTheDocument();
   });
 
@@ -77,7 +77,7 @@ describe("Inbox", () => {
     await screen.findByText("Ayu Pratiwi");
     press("2", { ctrlKey: true });
     await waitFor(() => expect(screen.queryByText("Ayu Pratiwi")).not.toBeInTheDocument());
-    expect(screen.getByText("Personal only")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Account: Personal" })).toBeInTheDocument();
     press("0", { ctrlKey: true });
     await screen.findByText("Ayu Pratiwi");
   });
@@ -173,6 +173,7 @@ describe("Thread reader", () => {
     // Archive until the list runs out; each step must land on a conversation not seen before.
     for (let n = 0; n < 10; n++) {
       const title = screen.queryByRole("heading", { level: 1 })?.textContent ?? "";
+      const onList = () => !!screen.queryByText("Waiting on you");
       if (!screen.queryByText(/^\d+ of \d+$/)) break;
       expect(seen.has(title)).toBe(false);
       seen.add(title);
@@ -180,7 +181,7 @@ describe("Thread reader", () => {
       // The next conversation (or the list, at the end) has a title of its own.
       await waitFor(() => {
         const now = screen.queryByRole("heading", { level: 1 })?.textContent;
-        expect(now && now !== title).toBeTruthy();
+        expect((now && now !== title) || onList()).toBeTruthy();
       });
     }
     expect(seen.size).toBeGreaterThan(1);
@@ -258,17 +259,28 @@ describe("Command menu and shortcuts", () => {
     await waitFor(() => expect(screen.queryByText("Daniel Okafor")).not.toBeInTheDocument());
   });
 
-  it("searches all mail from / and opens results", async () => {
+  it("searches from / in the title bar and opens results", async () => {
     render(<Shell />);
     await screen.findByText("Daniel Okafor");
     press("/", { code: "Slash" });
-    const input = await screen.findByPlaceholderText("Search mail or run a command");
+    // The nav icons turn into the search field, focused.
+    const input = await screen.findByRole("textbox", { name: "Search mail" });
+    expect(screen.queryByRole("button", { name: "Inbox" })).not.toBeInTheDocument();
+    await waitFor(() => expect(input).toHaveFocus());
     fireEvent.change(input, { target: { value: "contract" } });
-    fireEvent.click(await screen.findByText(/Search all mail for/));
-    await screen.findByText("Results for");
-    await screen.findByText(/1 conversation$/);
+    await screen.findByText("Results");
+    await waitFor(() => expect(screen.queryByText("Daniel Okafor")).not.toBeInTheDocument());
+    // Enter hands the keyboard to the results; Enter again opens the first.
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
     press("Enter", { code: "Enter" });
     await screen.findByRole("heading", { name: "Contract draft for January" });
+    // Back on the results, Esc closes the search and returns to the inbox.
+    press("Escape", { code: "Escape" });
+    const again = await screen.findByRole("textbox", { name: "Search mail" });
+    expect(again).toHaveValue("contract");
+    fireEvent.keyDown(again, { key: "Escape", code: "Escape" });
+    await screen.findByText("Daniel Okafor");
+    expect(screen.getByRole("button", { name: "Inbox" })).toBeInTheDocument();
   });
 
   it("opens the cheat sheet with ? and goes to Starred with G S", async () => {
@@ -281,7 +293,8 @@ describe("Command menu and shortcuts", () => {
     await waitFor(() => expect(screen.queryByText("Keyboard shortcuts")).not.toBeInTheDocument());
     press("g");
     press("s");
-    await screen.findByRole("heading", { name: /^Starred/ });
+    await screen.findByText("Starred");
+    expect(screen.getByRole("button", { name: "Starred" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("reminds me later: explains it runs on this Mac, then archives until then", async () => {

@@ -99,14 +99,14 @@ export function Kit() {
               sender="Ayu Pratiwi"
               subject="Contract draft for January"
               snippet="I left two comments on the payment terms, mostly about the second milestone"
-              time="9:41"
+              day="Today"
             />
             <ConversationRow
               sender="Mira, Theo"
               count={4}
               subject="Offsite dates"
               snippet="Works for me, let's lock the 14th and book the train"
-              time="Mon"
+              day="Mon"
             />
             <ConversationRow
               unread
@@ -114,7 +114,7 @@ export function Kit() {
               sender="Daniel Okafor"
               subject="Lunch Thursday?"
               snippet="The place near the station opened again, they kept the old menu"
-              time="Sun"
+              day="Sun"
             />
           </RowList>
         </Section>

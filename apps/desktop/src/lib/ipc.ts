@@ -42,7 +42,7 @@ type Commands = {
   threads_list: { args: { view: View; account?: string | null }; result: Thread[] };
   thread_get: { args: { account: string; id: string }; result: ThreadDetail };
   threads_act: { args: { threads: ThreadRef[]; action: Action }; result: null };
-  sync_now: { args: Record<string, never>; result: null };
+  sync_now: { args: { wait?: boolean }; result: null };
   cache_stats: { args: Record<string, never>; result: { messages: number } };
   sender_move: { args: { email: string; kind: ThreadKind | "muted" }; result: number };
   sender_unsubscribe: { args: { account: string; messageId: string }; result: Unsubscribed };

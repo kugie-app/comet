@@ -70,3 +70,51 @@ export function IconButton({
     </button>
   );
 }
+
+// Paper 10: Component/NavIcon · rest | active — Starred, Inbox, Search, centred in the title bar.
+export function NavIcon({
+  icon,
+  label,
+  active,
+  className,
+  ...props
+}: { icon: "star" | "inbox" | "search"; label: string; active?: boolean } & React.ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      className={cn(
+        "flex h-[30px] w-10 shrink-0 items-center justify-center rounded-control outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+        active ? "bg-white/[0.08] text-ink" : "text-ink-soft hover:bg-hover hover:text-ink-2",
+        className,
+      )}
+      {...props}
+    >
+      <Icon name={icon} size={15} />
+    </button>
+  );
+}
+
+// Paper 10: Component/SearchField · focused — the nav icons turn into this while searching.
+export function SearchField({ className, ...props }: React.ComponentProps<"input">) {
+  return (
+    <label
+      className={cn(
+        "flex h-8 w-[440px] max-w-[calc(100vw-280px)] shrink-0 items-center gap-2.5 rounded-control border border-line-strong bg-white/[0.06] pr-1.5 pl-3",
+        className,
+      )}
+    >
+      <Icon name="search" size={14} className="text-ink-soft" />
+      <input
+        type="text"
+        spellCheck={false}
+        autoComplete="off"
+        className="min-w-0 flex-1 bg-transparent text-ui tracking-ui text-ink caret-accent outline-none placeholder:text-ink-faint"
+        {...props}
+      />
+      <Kbd size="sm">Esc</Kbd>
+    </label>
+  );
+}

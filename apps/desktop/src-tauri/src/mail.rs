@@ -83,9 +83,15 @@ pub async fn threads_act(sync: State<'_, Arc<Syncer>>, threads: Vec<ThreadRef>, 
 }
 
 #[tauri::command]
-pub async fn sync_now(sync: State<'_, Arc<Syncer>>) -> CmdResult<()> {
+pub async fn sync_now(sync: State<'_, Arc<Syncer>>, wait: Option<bool>) -> CmdResult<()> {
     let sync = sync.inner().clone();
-    tauri::async_runtime::spawn(async move { sync.sync_all().await });
+    if wait.unwrap_or(false) {
+        // The sync button spins until the mail is in; AI sorting carries on in the background.
+        sync.sync_accounts().await;
+        tauri::async_runtime::spawn(async move { crate::ai::after_sync(&sync).await });
+    } else {
+        tauri::async_runtime::spawn(async move { sync.sync_all().await });
+    }
     Ok(())
 }
 
