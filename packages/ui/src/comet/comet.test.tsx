@@ -46,9 +46,10 @@ describe("AccountChip", () => {
 });
 
 describe("rows", () => {
-  it("shows E and S keycaps instead of the time when selected", () => {
-    render(<ConversationRow sender="Ayu" subject="Hi" snippet="there" time="9:41" selected />);
-    expect(screen.queryByText("9:41")).not.toBeInTheDocument();
+  it("offers Archive on the selected conversation and puts the day in the gutter", () => {
+    render(<ConversationRow sender="Ayu" subject="Hi" snippet="there" day="Today" selected />);
+    expect(screen.getByText("Today")).toBeInTheDocument();
+    expect(screen.getByText("Archive")).toBeInTheDocument();
     expect(screen.getByText("E")).toBeInTheDocument();
   });
 

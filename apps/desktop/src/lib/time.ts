@@ -45,3 +45,21 @@ export function ago(ms: number | null, nowMs = now()): string {
   if (s < 86_400) return `${Math.round(s / 3600)} h ago`;
   return `${Math.round(s / 86_400)} d ago`;
 }
+
+/** Gutter day: "Today", "Mon" this week, "8 Dec" this year, "8 Dec 2025" before. */
+export function dayLabel(ms: number, nowMs = now()): string {
+  const d = new Date(ms);
+  const n = new Date(nowMs);
+  if (sameDay(d, n)) return "Today";
+  if (nowMs - ms < 6 * 86_400_000 && ms < nowMs) return d.toLocaleDateString("en-GB", { weekday: "short" });
+  if (d.getFullYear() === n.getFullYear()) return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** The day for each row of a newest-first list, only on the first row of each day. */
+export function dayLabels(dates: number[], nowMs = now()): (string | undefined)[] {
+  return dates.map((ms, i) => {
+    const label = dayLabel(ms, nowMs);
+    return i > 0 && dayLabel(dates[i - 1] as number, nowMs) === label ? undefined : label;
+  });
+}

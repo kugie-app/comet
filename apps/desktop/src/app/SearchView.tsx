@@ -1,7 +1,7 @@
-import { ConversationRow } from "@comet/ui";
+import { ConversationRow, HANG, SectionLabel } from "@comet/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "../lib/ipc";
-import { rowTime } from "../lib/time";
+import { dayLabels } from "../lib/time";
 import type { Thread, ThreadRef } from "../lib/types";
 import { act } from "./actions";
 import { useScreenCommands } from "./commands";
@@ -89,20 +89,16 @@ export function SearchView({
   });
 
   const searching = remote === null && !remoteError;
+  const days = dayLabels(results.map((t) => t.lastDate));
   return (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto pt-7 pb-6">
+    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto pt-12 pb-6">
       <div className="column flex flex-col">
-        <div className="flex items-baseline justify-between gap-4 pb-5">
-          <h1 className="text-title font-medium text-ink">
-            <span className="text-ink-faint">Results for</span> “{query}”
-          </h1>
-          <span className="shrink-0 text-meta text-ink-faint">
-            {local === null
-              ? "Searching…"
-              : `${results.length} ${results.length === 1 ? "conversation" : "conversations"}${searching ? " · searching Gmail…" : remoteError ? " · offline, this Mac only" : ""}`}
-          </span>
-        </div>
-        <div role="listbox" aria-label="Results" className="flex flex-col">
+        <SectionLabel
+          label="Results"
+          count={local === null ? undefined : results.length}
+          note={local === null ? "searching…" : searching ? "searching Gmail…" : remoteError ? "offline, this Mac only" : undefined}
+        />
+        <div role="listbox" aria-label="Results" className={`${HANG} flex flex-col pt-1`}>
           {results.map((t, i) => (
             <ConversationRow
               key={key(t)}
@@ -110,7 +106,7 @@ export function SearchView({
               count={t.messageCount}
               subject={t.subject}
               snippet={t.snippet}
-              time={rowTime(t.lastDate)}
+              day={days[i]}
               unread={t.unread}
               starred={t.starred}
               selected={sel.selected === i}
@@ -119,7 +115,7 @@ export function SearchView({
             />
           ))}
           {local !== null && !searching && results.length === 0 && (
-            <div className="px-3 py-10 text-center text-ui text-ink-faint">Nothing matches “{query}”.</div>
+            <div className="py-10 pl-[78px] text-ui text-ink-faint">Nothing matches “{query}”.</div>
           )}
         </div>
       </div>

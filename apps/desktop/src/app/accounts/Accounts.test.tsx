@@ -47,7 +47,7 @@ describe("Onboarding", () => {
     expect(await screen.findByText(/Key works/)).toBeInTheDocument();
     expect(await screen.findByText("6 people Gmail filed as Promotions")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open my inbox" }));
-    await screen.findByRole("heading", { name: /No one is waiting on you/ });
+    await screen.findByText("Waiting on you");
   });
 
   it("connects from the JSON file Google downloads", async () => {

@@ -269,11 +269,16 @@ impl Syncer {
     }
 
     pub async fn sync_all(&self) {
+        self.sync_accounts().await;
+        crate::ai::after_sync(self).await;
+    }
+
+    /// Syncs every account in turn, without the AI sorting that follows.
+    pub async fn sync_accounts(&self) {
         let accounts: Vec<Account> = self.state.store().accounts().unwrap_or_default();
         for a in accounts {
             self.sync_account(&a.id).await;
         }
-        crate::ai::after_sync(self).await;
     }
 
     /// Applies an action to the cache now and queues it for Gmail.

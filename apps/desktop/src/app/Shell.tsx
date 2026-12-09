@@ -1,4 +1,4 @@
-import type { ChipAccount, StackKind } from "@comet/ui";
+import type { StackKind } from "@comet/ui";
 import { stackMeta, toast } from "@comet/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { call, inTauri, listen } from "../lib/ipc";
@@ -7,7 +7,7 @@ import { undo } from "./actions";
 import { CheatSheet } from "./CheatSheet";
 import { CommandMenu } from "./CommandMenu";
 import { type Command, RegisterCommands, type ScreenCommands } from "./commands";
-import { chipAccount, groupInbox, STACK_ORDER, useAccounts, useSyncProgress, useThreads } from "./data";
+import { groupInbox, STACK_ORDER, useAccounts, useSyncProgress, useThreads } from "./data";
 import { Footer, type Hint } from "./Footer";
 import { InboxScreen } from "./InboxScreen";
 import { useKeys } from "./keys";
@@ -18,6 +18,7 @@ import { ComposerDialog } from "./compose/Composer";
 import { emptyDraft } from "./compose/draft";
 import { ThreadScreen } from "./ThreadScreen";
 import { TitleBar } from "./TitleBar";
+import { AccountAvatar } from "./accounts/common";
 import { AccountMenu } from "./accounts/AccountMenu";
 import { AddAccountDialog } from "./accounts/AddAccount";
 import { DisconnectDialog } from "./accounts/Disconnect";
@@ -40,7 +41,7 @@ const STACK_HINTS: Hint[] = [
   { keys: ["U"], label: "unsubscribe sender" },
 ];
 
-/** Fixture mode only: `?stack=<kind>` or `?thread=<account>/<id>` opens a screen on load, for screenshots. */
+/** Fixture mode only: `?stack=<kind>`, `?search=<query>` or `?thread=<account>/<id>` opens a screen on load, for screenshots. */
 function initialRoute(): Route {
   if (inTauri) return { name: "inbox" };
   const q = new URLSearchParams(window.location.search);
@@ -49,6 +50,8 @@ function initialRoute(): Route {
     const [account, id] = thread.split("/") as [string, string];
     return { name: "thread", ref: { account, id }, list: [], back: { name: "inbox" } };
   }
+  const search = q.get("search");
+  if (search) return { name: "search", query: search };
   const kind = q.get("stack");
   return kind ? { name: "stack", kind: kind as StackKind } : { name: "inbox" };
 }
@@ -112,9 +115,9 @@ export function Shell() {
     if (threadAccount) setFollowing(threadAccount);
   }, [threadAccount]);
 
-  const chipAccounts = (accounts ?? []).map(chipAccount);
-  const pinned = chipAccounts.find((a) => a.id === pinnedId) ?? null;
-  const current: ChipAccount | null = chipAccounts.find((a) => a.id === following) ?? null;
+  const pinned = accounts?.find((a) => a.id === pinnedId) ?? null;
+  // The avatar shows the account in view: the pinned one, else the one the selection is in.
+  const shownAccount = pinned ?? accounts?.find((a) => a.id === following) ?? accounts?.[0] ?? null;
 
   const [composing, setComposing] = useState<Draft | null>(fixtureDraft);
   const compose = useCallback((d: Draft) => setComposing({ ...d }), []);
@@ -190,7 +193,7 @@ export function Shell() {
   const globalKeys: Record<string, () => void> = {
     z: () => void undo(),
     "mod+k": () => setMenu(true),
-    "/": () => setMenu(true),
+    "/": () => openSearch(),
     "?": () => setSheet(true),
     "g i": goInbox,
     "g s": goStarred,
@@ -233,8 +236,29 @@ export function Shell() {
   );
   const accountName = (id: string) => accounts?.find((a) => a.id === id)?.name ?? id;
 
+  // Search lives in the title bar: the nav icons turn into a field, results fill the column.
+  // `searchText` is what is typed; null means the field is closed (unless results are showing).
+  const [searchText, setSearchText] = useState<string | null>(null);
+  const searchQuery = route.name === "search" ? route.query : null;
+  const openSearch = () => setSearchText(searchQuery ?? "");
+  const runSearch = useCallback((text: string) => {
+    const query = text.trim();
+    if (!query) return;
+    setReturnKey(null);
+    setRoute((r) => (r.name === "search" && r.query === query ? r : { name: "search", query }));
+  }, []);
+  useEffect(() => {
+    if (searchText === null) return;
+    const t = setTimeout(() => runSearch(searchText), 250);
+    return () => clearTimeout(t);
+  }, [searchText, runSearch]);
+  // Leaving the results (to a conversation or the inbox) closes the field.
+  useEffect(() => {
+    if (route.name !== "search") setSearchText(null);
+  }, [route.name]);
+  const fromSearch = route.name === "search" || (route.name === "thread" && route.back.name === "search");
+
   const grouped = useMemo(() => (threads ? groupInbox(threads) : { people: [], stacks: [] }), [threads]);
-  const people = grouped.people;
   const ready = threads !== null && accounts !== null;
 
   // ⌘K: the screen's commands, then what works anywhere.
@@ -308,12 +332,40 @@ export function Shell() {
   return (
     <div className="flex h-full flex-col bg-panel">
       <TitleBar
-        accounts={chipAccounts}
-        current={current}
-        pinned={pinned}
-        chipSlot={(chip) => (
+        active={fromSearch ? "search" : tab}
+        onTab={(t) => {
+          if (t === "search") return openSearch();
+          setTab(t);
+          setRoute({ name: "inbox" });
+        }}
+        search={
+          searchText !== null || route.name === "search"
+            ? {
+                value: searchText ?? searchQuery ?? "",
+                onChange: setSearchText,
+                onDone: () => searchText !== null && runSearch(searchText),
+                onClose: () => {
+                  setSearchText(null);
+                  if (route.name === "search") back();
+                },
+              }
+            : null
+        }
+        account={
           <AccountMenu
-            chip={chip}
+            chip={
+              <button
+                type="button"
+                aria-label={shownAccount ? `Account: ${shownAccount.name}` : "Accounts"}
+                className="rounded-full outline-none ring-1 ring-white/10 ring-offset-2 ring-offset-panel hover:ring-white/25 focus-visible:ring-accent data-[state=open]:ring-white/35"
+              >
+                {shownAccount ? (
+                  <AccountAvatar account={shownAccount} size={28} />
+                ) : (
+                  <span className="flex size-7 items-center justify-center rounded-full bg-white/10" />
+                )}
+              </button>
+            }
             accounts={accounts ?? []}
             pinnedId={pinnedId}
             onPin={setPinnedId}
@@ -322,14 +374,7 @@ export function Shell() {
             open={chipMenu}
             onOpenChange={setChipMenu}
           />
-        )}
-        tab={tab}
-        inboxCount={tab === "inbox" ? people.length : 0}
-        onTab={(t) => {
-          setTab(t);
-          setRoute({ name: "inbox" });
-        }}
-        onSearch={() => setMenu(true)}
+        }
       />
       <RegisterCommands.Provider value={register}>
       {!ready ? (
@@ -404,7 +449,11 @@ export function Shell() {
           reopen={compose}
         />
       )}
-      <Footer hints={route.name === "thread" ? THREAD_HINTS : route.name === "stack" ? STACK_HINTS : route.name === "search" ? SEARCH_HINTS : INBOX_HINTS} cached={cached} progress={progress} />
+      <Footer
+        hints={route.name === "thread" ? THREAD_HINTS : route.name === "stack" ? STACK_HINTS : route.name === "search" ? SEARCH_HINTS : INBOX_HINTS} cached={cached}
+        progress={progress}
+        syncedAt={Math.max(0, ...(accounts ?? []).map((a) => a.syncedAt ?? 0)) || null}
+      />
     </div>
   );
 }

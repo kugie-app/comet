@@ -13,7 +13,7 @@ import type { Account } from "../../lib/types";
 import { AccountAvatar, shortcutOf } from "./common";
 
 /**
- * Paper: Component/AccountMenu · open. The chip opens it: show mail from all accounts or one,
+ * Paper 10: Component/AccountMenu. The avatar in the title bar opens it: show mail from all accounts or one,
  * add an account, or manage them in Settings.
  */
 export function AccountMenu({
@@ -38,7 +38,7 @@ export function AccountMenu({
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>{chip}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-[288px]">
+      <DropdownMenuContent align="end" className="w-[288px]">
         <DropdownMenuLabel>Show mail from</DropdownMenuLabel>
         <DropdownMenuItem onSelect={() => onPin(null)}>
           <span className="flex w-[18px] justify-center">{pinnedId === null && <Icon name="check" className="!text-ink" />}</span>
