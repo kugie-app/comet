@@ -6,7 +6,17 @@ Most of an inbox is newsletters, notifications and receipts, and the mail from r
 
 Comet runs locally on your Mac. You connect Gmail with **your own Google OAuth client**, and no server sits between you and your mail. It has no subscription.
 
-> **Status:** early development. Comet is being designed and built in the open. See the [roadmap](#roadmap).
+> **Status:** early development. Comet is being designed and built in the open.
+
+⭐ **If Comet is useful to you, [star it on GitHub](https://github.com/kugie-app/comet).** Stars help other people find it and tell us to keep building.
+
+## Inspired by Pino
+
+Comet started with [Karri Saarinen](https://x.com/karrisaarinen)'s post, [*Pino: building an email client with stacks over a weekend*](https://x.com/karrisaarinen/status/2125485348407087532). Karri, the co-founder and CEO of Linear, wanted his inbox to work like this:
+
+> Personal conversations at the top, everything else collected into stacks below. Open a stack when you want to read it, or archive it with one shortcut/click.
+
+He built his own over a weekend with agents. That made us believe even more that software as you knew it is dead: you no longer have to wait for someone else to ship the app you want. Comet is our open-source take on his idea, built the same way.
 
 ## Features (v1)
 
@@ -93,6 +103,8 @@ The app icon's source is `apps/desktop/src-tauri/icons/source/comet.svg`; regene
 ## Contributing
 
 Issues and pull requests are welcome. Please include screenshots or a short recording with any UI change.
+
+The easiest way to support Comet is to [give it a star](https://github.com/kugie-app/comet).
 
 ## License
 
