@@ -97,7 +97,6 @@ pub struct Outcome {
     pub kind: String,
     pub source: &'static str,
     pub certain: bool,
-    pub sender: String,
 }
 
 /// Decides one thread without writing anything.
@@ -106,14 +105,14 @@ pub fn decide(store: &Store, account: &str, thread_id: &str) -> comet_store::Res
     let replied = msgs.iter().any(|m| m.has("SENT"));
     let Some(m) = judged_message(&msgs, account) else {
         // Only your own mail in the thread: a conversation.
-        return Ok(Some(Outcome { kind: "person".into(), source: "rules", certain: true, sender: account.into() }));
+        return Ok(Some(Outcome { kind: "person".into(), source: "rules", certain: true }));
     };
     let sender = m.from.email.to_lowercase();
     if let Some(kind) = store.sender_override(&sender)? {
-        return Ok(Some(Outcome { kind, source: "override", certain: true, sender }));
+        return Ok(Some(Outcome { kind, source: "override", certain: true }));
     }
     let d = rules(&m, replied, store.is_correspondent(&sender)?);
-    Ok(Some(Outcome { kind: d.kind.into(), source: "rules", certain: d.certain, sender }))
+    Ok(Some(Outcome { kind: d.kind.into(), source: "rules", certain: d.certain }))
 }
 
 /// Classifies threads after new mail or label changes. Leaves an AI decision in place when the
