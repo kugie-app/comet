@@ -1,6 +1,6 @@
 [package]
 name = "comet"
-version = "0.1.0"
+version = "0.1.1"
 description = "An open-source, keyboard-first Mac mail client"
 authors = ["Kugie"]
 license = "AGPL-3.0-only"
