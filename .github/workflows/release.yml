@@ -72,6 +72,7 @@ jobs:
           echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
 
       - name: Build, sign, notarize and draft the release
+        id: tauri
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -84,3 +85,19 @@ jobs:
           releaseBody: Download the .dmg below and drag Comet to Applications. Comet updates itself from here on.
           releaseDraft: true
           includeUpdaterJson: true
+
+      # tauri-action notarizes and staples Comet.app but only signs the .dmg around it, so
+      # Gatekeeper rejects the disk image itself ("Unnotarized Developer ID"). Notarize and
+      # staple the .dmg too, check it, and replace the one on the draft release.
+      - name: Notarize and staple the DMG
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACTS: ${{ steps.tauri.outputs.artifactPaths }}
+        run: |
+          dmg=$(jq -r '.[] | select(endswith(".dmg"))' <<<"$ARTIFACTS")
+          [ -f "$dmg" ] || { echo "::error::No .dmg among the build artifacts: $ARTIFACTS"; exit 1; }
+          xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
+            --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$dmg"
+          spctl -a -vv -t open --context context:primary-signature "$dmg"
+          gh release upload "$GITHUB_REF_NAME" "$dmg" --clobber
