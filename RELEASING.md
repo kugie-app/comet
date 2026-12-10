@@ -33,6 +33,7 @@ The workflow stops early and names any secret that's missing.
    The workflow fails if the tag doesn't match `tauri.conf.json`.
 3. When the run is green, open the draft release. Install the `.dmg` on a Mac and check that it opens without a Gatekeeper warning.
 4. Edit the notes and **Publish**. Installed copies find the update within six hours of launch, or 30 seconds after the next launch. They install it in the background and offer a restart.
+5. Update the Homebrew cask in [kugie-app/homebrew-tap](https://github.com/kugie-app/homebrew-tap): in `Casks/comet-mail.rb`, set `version` and set `sha256` to the output of `shasum -a 256 Comet_<version>_universal.dmg`. Push to `main`. `brew upgrade` users get it from there; everyone else is already updated by the app.
 
 ## Local builds
 

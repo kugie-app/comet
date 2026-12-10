@@ -6,7 +6,17 @@ Most of an inbox is newsletters, notifications and receipts, and the mail from r
 
 Comet runs locally on your Mac. You connect Gmail with **your own Google OAuth client**, and no server sits between you and your mail. It has no subscription.
 
-> **Status:** early development. Comet is being designed and built in the open.
+## Install
+
+```sh
+brew install --cask kugie-app/tap/comet-mail
+```
+
+Or download `Comet_<version>_universal.dmg` from the [latest release](https://github.com/kugie-app/comet/releases/latest) and drag Comet to Applications. It runs on macOS 11 or later, on Apple silicon and Intel, and updates itself.
+
+The cask is `comet-mail` because Homebrew's own `comet` cask is Perplexity's browser, a different app.
+
+> **Status:** early. Version 0.1.0 is out; expect rough edges and [tell us about them](https://github.com/kugie-app/comet/issues).
 
 **If Comet is useful to you, [star it on GitHub](https://github.com/kugie-app/comet).** Stars help other people find it and tell us to keep building.
 
