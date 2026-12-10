@@ -1,0 +1,44 @@
+name: DCO
+
+# Every commit in a pull request must carry a "Signed-off-by:" line matching its
+# author's email, certifying the Developer Certificate of Origin
+# (https://developercertificate.org). Merge commits and bots are skipped.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  dco:
+    name: DCO sign-off
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every commit is signed off
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          missing=0
+          while IFS= read -r commit; do
+            sha=$(jq -r '.sha' <<<"$commit")
+            parents=$(jq -r '.parents | length' <<<"$commit")
+            login=$(jq -r '.author.login // ""' <<<"$commit")
+            email=$(jq -r '.commit.author.email' <<<"$commit")
+            message=$(jq -r '.commit.message' <<<"$commit")
+            [ "$parents" -gt 1 ] && continue
+            [[ "$login" == *"[bot]" ]] && continue
+            if ! grep -i '^Signed-off-by:' <<<"$message" | grep -qiF "<$email>"; then
+              echo "::error::Commit ${sha:0:7} has no Signed-off-by line for $email."
+              missing=1
+            fi
+          done < <(gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[] | @json')
+          if [ "$missing" -ne 0 ]; then
+            echo "Sign off with 'git commit -s'. To fix commits already pushed:"
+            echo "  git rebase --signoff origin/main && git push --force-with-lease"
+            echo "See CONTRIBUTING.md."
+            exit 1
+          fi
+          echo "Every commit is signed off."
