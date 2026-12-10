@@ -1,0 +1,33 @@
+# Who reviews what. With code-owner review required on main, a pull request
+# that touches a path below needs approval from one of its owners.
+
+# Everything else.
+*                                                   @setasena @geraldakbar
+
+# Paths that can ship code to every installed copy, or that handle tokens and
+# keys. These stay with maintainers no matter who else joins.
+
+# Build, CI and release.
+/.github/                                           @setasena @geraldakbar
+/RELEASING.md                                       @setasena @geraldakbar
+
+# The updater's public key, the app identifier and the release config.
+/apps/desktop/src-tauri/tauri.conf.json             @setasena @geraldakbar
+/apps/desktop/src-tauri/tauri.release.conf.json     @setasena @geraldakbar
+/apps/desktop/src-tauri/src/update.rs               @setasena @geraldakbar
+
+# What the web view is allowed to call.
+/apps/desktop/src-tauri/capabilities/               @setasena @geraldakbar
+
+# OAuth, refresh tokens and the Keychain vault.
+/apps/desktop/src-tauri/crates/comet-gmail/src/oauth.rs    @setasena @geraldakbar
+/apps/desktop/src-tauri/crates/comet-gmail/src/auth.rs     @setasena @geraldakbar
+/apps/desktop/src-tauri/crates/comet-gmail/src/secrets.rs  @setasena @geraldakbar
+
+# Code that sends mail content to an AI provider.
+/apps/desktop/src-tauri/crates/comet-ai/            @setasena @geraldakbar
+/apps/desktop/src-tauri/src/ai.rs                   @setasena @geraldakbar
+
+# Dependencies.
+/pnpm-lock.yaml                                     @setasena @geraldakbar
+/apps/desktop/src-tauri/Cargo.lock                  @setasena @geraldakbar

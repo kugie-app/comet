@@ -86,35 +86,17 @@ Everything is in `~/Library/Application Support/app.kugie.comet/comet.db` (SQLit
 
 ## Development
 
-Prerequisites:
-
-- macOS with Xcode Command Line Tools (`xcode-select --install`)
-- [Node.js](https://nodejs.org) 20 or later and [pnpm](https://pnpm.io)
-- [Rust](https://rustup.rs) (stable)
-
 ```sh
 pnpm install
-pnpm --filter @comet/desktop tauri dev   # the app, against real Gmail
 pnpm --filter @comet/desktop dev         # the UI alone in a browser, on fixture mail
+pnpm --filter @comet/desktop tauri dev   # the app, against real Gmail
 ```
 
-The browser build answers every command from in-memory fixtures, so each screen can be worked on without Google. URL switches open screens directly, for example `?settings=usage`, `?onboard=ai`, `?fixture=empty`, `?thread=you@kugie.app/t-offsite` or `?ai=off`.
-
-Tests:
-
-```sh
-pnpm turbo run typecheck test                               # React (Vitest)
-cd apps/desktop/src-tauri && cargo test --workspace         # Rust, with wiremock fakes for Gmail and the AI provider
-pnpm --filter @comet/desktop tauri build --bundles app      # an unsigned .app
-```
-
-The app icon's source is `apps/desktop/src-tauri/icons/source/comet.svg`; regenerate the set with `pnpm --filter @comet/desktop tauri icon apps/desktop/src-tauri/icons/source/comet-1024.png`.
-
-Releases are built, signed and notarized by CI from a version tag; see [RELEASING.md](RELEASING.md).
+You need macOS, Node.js 20+, pnpm and Rust. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, tests and how to send a pull request. Releases are built, signed and notarized by CI from a version tag; see [RELEASING.md](RELEASING.md).
 
 ## Contributing
 
-Issues and pull requests are welcome. Please include screenshots or a short recording with any UI change.
+Issues and pull requests are welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md). Every commit needs a DCO sign-off (`git commit -s`). Please report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 The easiest way to support Comet is to [give it a star](https://github.com/kugie-app/comet).
 
