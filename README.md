@@ -2,6 +2,10 @@
 
 **An open-source, keyboard-first Mac mail client. Conversations first, stacks for the rest.**
 
+[kugie.app/tools/comet](https://kugie.app/tools/comet)
+
+![The Comet inbox: conversations with people at the top, newsletters, notifications, receipts and updates gathered into stacks below](docs/screens/inbox.png)
+
 Most of an inbox is newsletters, notifications and receipts, and the mail from real people gets buried under it. Comet puts **conversations with people at the top** and gathers **everything else into stacks** below. You can open a stack to read it, or archive the whole stack with one shortcut. There are no folders or labels and no sidebar, only your inbox, starred mail and search.
 
 Comet runs locally on your Mac. You connect Gmail with **your own Google OAuth client**, and no server sits between you and your mail. It has no subscription.
@@ -47,8 +51,8 @@ Comet talks to Gmail straight from your Mac with an OAuth client **you** own, so
 1. In [Google Cloud](https://console.cloud.google.com), create a project (any name, "Comet" works).
 2. **APIs & Services → Library**: enable the **Gmail API**.
 3. **OAuth consent screen**: choose *External*, fill in the app name and your email, and add every Gmail address you'll use under **Test users**.
-4. **Credentials → Create credentials → OAuth client ID → Desktop app.** There's no redirect URI to set: Comet signs in through a one-time port on `127.0.0.1`.
-5. Open Comet, paste the **client ID** and **client secret**, and sign in.
+4. **Credentials → Create credentials → OAuth client ID → Desktop app.** There's no redirect URI to set: Comet signs in through a one-time port on `127.0.0.1`. When Google shows the new client, click **Download JSON**.
+5. Open Comet and choose **Load the JSON file from Google**, or paste the **client ID** and **client secret** by hand. Then sign in.
 
 The client ID, secret and refresh tokens are stored in the macOS Keychain and never reach the web view. Google Workspace accounts may need an admin to allow the client under *Security → API controls*. While the consent screen is in *Testing*, Google expires refresh tokens after 7 days; Comet will ask you to sign in again. Publishing the consent screen for yourself avoids that.
 
@@ -106,4 +110,4 @@ The easiest way to support Comet is to [give it a star](https://github.com/kugie
 
 ---
 
-Built by [Kugie](https://kugie.app). Comet is part of our [open-source tools](https://kugie.app/tools).
+Built by [Kugie](https://kugie.app). Learn more on [Comet's page](https://kugie.app/tools/comet), or see our other [open-source tools](https://kugie.app/tools).
