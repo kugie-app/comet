@@ -24,13 +24,17 @@ The cask is `comet-mail` because Homebrew's own `comet` cask is Perplexity's bro
 
 **If Comet is useful to you, [star it on GitHub](https://github.com/kugie-app/comet).** Stars help other people find it and tell us to keep building.
 
-## Inspired by Pino
+## Inspired by Pino, and by Linear
 
 Comet started with [Karri Saarinen](https://x.com/karrisaarinen)'s post, [*Pino: building an email client with stacks over a weekend*](https://x.com/karrisaarinen/status/2125485348407087532). Karri, the co-founder and CEO of Linear, wanted his inbox to work like this:
 
 > Personal conversations at the top, everything else collected into stacks below. Open a stack when you want to read it, or archive it with one shortcut/click.
 
 He built his own over a weekend with agents. That made us believe even more that software as you knew it is dead: you no longer have to wait for someone else to ship the app you want. Comet is our open-source take on his idea, built the same way.
+
+Kugie's engineering lives in Linear. Comet was planned there, issue by issue, and we've admired the Linear team's work for a long time: how fast it feels, how much you can do from the keyboard, and how much care goes into the small details. Karri has taste, and Linear is a brand with taste. Comet's dark, quiet look and its keyboard-first feel owe a lot to both. Comet is partly our thank-you for that.
+
+*Comet is an independent project by Kugie. It isn't affiliated with or endorsed by Linear.*
 
 ## Features (v1)
 
