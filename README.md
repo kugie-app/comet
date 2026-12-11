@@ -2,13 +2,13 @@
 
 **An open-source, keyboard-first Mac mail client. Conversations first, stacks for the rest.**
 
-[kugie.app/tools/comet](https://kugie.app/tools/comet)
+[Website](https://kugie.app/tools/comet) · [Download](https://github.com/kugie-app/comet/releases/latest) · [Report an issue](https://github.com/kugie-app/comet/issues)
 
 ![The Comet inbox: conversations with people at the top, newsletters, notifications, receipts and updates gathered into stacks below](docs/screens/inbox.png)
 
 Most of an inbox is newsletters, notifications and receipts, and the mail from real people gets buried under it. Comet puts **conversations with people at the top** and gathers **everything else into stacks** below. You can open a stack to read it, or archive the whole stack with one shortcut. There are no folders or labels and no sidebar, only your inbox, starred mail and search.
 
-Comet runs locally on your Mac. You connect Gmail with **your own Google OAuth client**, and no server sits between you and your mail. It has no subscription.
+Comet runs locally on your Mac. You connect Gmail with **your own Google OAuth client**, and no server sits between you and your mail. It has no subscription. For now it works with Gmail accounts only, on macOS only.
 
 ## Install
 
@@ -20,7 +20,9 @@ Or download `Comet_<version>_universal.dmg` from the [latest release](https://gi
 
 The cask is `comet-mail` because Homebrew's own `comet` cask is Perplexity's browser, a different app.
 
-> **Status:** early. Version 0.1.0 is out; expect rough edges and [tell us about them](https://github.com/kugie-app/comet/issues).
+> **Status:** early. Version [0.1.1](https://github.com/kugie-app/comet/releases/tag/v0.1.1) is out; expect rough edges and [tell us about them](https://github.com/kugie-app/comet/issues).
+
+After installing, Comet walks you through setup on first launch. You will need a Google OAuth client first: [set one up in about five minutes](#set-up-gmail-with-your-own-google-client).
 
 **If Comet is useful to you, [star it on GitHub](https://github.com/kugie-app/comet).** Stars help other people find it and tell us to keep building.
 
@@ -35,6 +37,8 @@ He built his own over a weekend with agents. That made us believe even more that
 Kugie's engineering lives in Linear. Comet was planned there, issue by issue, and we've admired the Linear team's work for a long time: how fast it feels, how much you can do from the keyboard, and how much care goes into the small details. Karri has taste, and Linear is a brand with taste. Comet's dark, quiet look and its keyboard-first feel owe a lot to both. Comet is partly our thank-you for that.
 
 *Comet is an independent project by Kugie. It isn't affiliated with or endorsed by Linear.*
+
+We wrote more about this in [Why we built Comet](https://kugie.app/blog/why-we-built-comet).
 
 ## Features (v1)
 
@@ -72,7 +76,7 @@ Comet works fully without AI. To turn it on, add a key in onboarding or **Settin
   - Both can be changed in Settings › AI.
 - **Custom**: any OpenAI-compatible base URL and model names. Comet calls `/chat/completions`, or `/alpha/decisions` next to it for a decisions model.
 
-Comet tries the key before keeping it, in the Keychain. What leaves your Mac:
+Comet tests the key before saving it to the Keychain. Here is what leaves your Mac:
 
 | Feature | Sends |
 |---|---|
