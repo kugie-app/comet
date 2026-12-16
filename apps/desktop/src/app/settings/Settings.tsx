@@ -26,6 +26,7 @@ import { ShortcutGrid } from "../CheatSheet";
 import { useAccountProgress } from "../data";
 import { useKeys } from "../keys";
 import { AiPane } from "./Ai";
+import { AddressesSection } from "./Addresses";
 import { AiUsagePane } from "./AiUsage";
 import { DiagnosticsRow } from "./Diagnostics";
 
@@ -245,6 +246,7 @@ function AccountsPane({
           <div className="flex-1" />
           <span className="text-meta text-ink-faint">Signed in through your client · Comet desktop</span>
         </div>
+        <AddressesSection />
       </div>
       {editing && <RenameDialog account={editing} accounts={accounts} onClose={() => setEditing(null)} />}
     </Pane>

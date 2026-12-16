@@ -19,6 +19,17 @@ use crate::state::AppState;
 pub const INITIAL_QUERIES: &[&str] = &["in:inbox", "is:starred", "newer_than:90d -in:inbox"];
 const FETCH_CONCURRENCY: usize = 8;
 const BATCH_EMIT: usize = 25;
+/// How often the account's aliases (Gmail's send-as list) are read again.
+const ALIASES_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
+/// Bumped when parsing learns to keep something new, so mail still in view is read once more.
+const REPARSE_VERSION: &str = "1";
+
+fn aliases_key(account: &str) -> String {
+    format!("aliases.{account}")
+}
+fn reparse_key(account: &str) -> String {
+    format!("reparsed.{account}")
+}
 
 pub type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
@@ -93,16 +104,18 @@ impl Syncer {
     /// Fetches and stores messages by id, emitting progress as it goes.
     pub(crate) async fn fetch_messages(&self, account: &str, ids: Vec<String>) -> Result<Vec<(String, String)>, Error> {
         let total = ids.len();
+        let aliases: Arc<Vec<String>> = Arc::new(self.aliases(account));
         let sem = Arc::new(Semaphore::new(FETCH_CONCURRENCY));
         let mut tasks = tokio::task::JoinSet::new();
         for id in ids {
             let gmail = self.state.gmail.clone();
             let account = account.to_string();
             let sem = sem.clone();
+            let aliases = aliases.clone();
             tasks.spawn(async move {
                 let _permit = sem.acquire().await;
                 let raw = gmail.get_raw(&account, &id).await;
-                (id, raw.and_then(|r| mime::parse(&account, &r)))
+                (id, raw.and_then(|r| mime::parse(&account, &aliases, &r)))
             });
         }
         let mut done = 0;
@@ -143,6 +156,52 @@ impl Syncer {
         Ok(touched)
     }
 
+    /// The account's aliases as last read from Gmail.
+    fn aliases(&self, account: &str) -> Vec<String> {
+        let raw = self.state.store().setting(&aliases_key(account)).ok().flatten();
+        raw.and_then(|r| serde_json::from_str::<(i64, Vec<String>)>(&r).ok()).map(|(_, a)| a).unwrap_or_default()
+    }
+
+    /// Reads the account's aliases from Gmail when they're a day old. Failing is fine: mail to an
+    /// alias then simply shows no address chip until the next try.
+    async fn refresh_aliases(&self, account: &str) {
+        let key = aliases_key(account);
+        let at = self.state.store().setting(&key).ok().flatten()
+            .and_then(|r| serde_json::from_str::<(i64, Vec<String>)>(&r).ok())
+            .map(|(at, _)| at)
+            .unwrap_or(0);
+        let now = comet_store::now_ms();
+        if now - at < ALIASES_EVERY_MS {
+            return;
+        }
+        match self.state.gmail.send_as(account).await {
+            Ok(list) => {
+                let _ = self.state.store().set_setting(&key, &serde_json::to_string(&(now, list)).unwrap_or_default());
+            }
+            Err(e) => log::warn!("aliases_failed error={e}"),
+        }
+    }
+
+    /// Reads mail still in view (inbox and starred) once more after an update that keeps more
+    /// from each message, so it gets the new details without a full resync.
+    async fn reparse_visible(&self, account: &str) {
+        let key = reparse_key(account);
+        if self.state.store().setting(&key).ok().flatten().as_deref() == Some(REPARSE_VERSION) {
+            return;
+        }
+        let ids = match self.state.store().visible_message_ids(account) {
+            Ok(ids) => ids,
+            Err(_) => return,
+        };
+        log::info!("reparse_started messages={}", ids.len());
+        match self.fetch_messages(account, ids).await {
+            Ok(_) => {
+                let _ = self.state.store().set_setting(&key, REPARSE_VERSION);
+            }
+            Err(e) => log::warn!("reparse_failed error={e}"),
+        }
+    }
+
     /// Hook for work that follows new mail: sorting into stacks, notifications.
     fn after_store(&self, touched: &[(String, String)]) {
         let threads: BTreeSet<(String, String)> = touched.iter().cloned().collect();
@@ -156,6 +215,7 @@ impl Syncer {
         self.state.store().set_sync_state(account, "initial", None)?;
         (self.emit)("accounts-changed", Value::Null);
         let profile = self.state.gmail.profile(account).await?;
+        self.refresh_aliases(account).await;
         let cached = self.state.store().message_ids(account)?;
         let mut wanted: Vec<String> = vec![];
         let mut seen: HashSet<String> = HashSet::new();
@@ -176,6 +236,8 @@ impl Syncer {
         }
         self.fetch_messages(account, wanted).await?;
         let store = self.state.store();
+        // Everything just fetched was parsed with today's rules.
+        store.set_setting(&reparse_key(account), REPARSE_VERSION)?;
         store.set_history_id(account, &profile.history_id)?;
         store.set_sync_state(account, "ready", None)?;
         drop(store);
@@ -270,6 +332,10 @@ impl Syncer {
     pub async fn sync_account(&self, account: &str) {
         let started = std::time::Instant::now();
         let result = self.incremental_sync(account).await;
+        if result.is_ok() {
+            self.refresh_aliases(account).await;
+            self.reparse_visible(account).await;
+        }
         let ms = started.elapsed().as_millis();
         if ms > 30_000 {
             log::warn!("sync_slow ms={ms} ok={}", result.is_ok());

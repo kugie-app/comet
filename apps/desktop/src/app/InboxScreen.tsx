@@ -1,8 +1,9 @@
 import { stackMeta } from "@comet/ui";
 import type { StackKind } from "@comet/ui";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Account, Thread, ThreadRef } from "../lib/types";
 import { act, plural } from "./actions";
+import { addressLabel, useAddressPrefs } from "./addresses";
 import { type Command, useScreenCommands } from "./commands";
 import { groupInbox, threadSender } from "./data";
 import { InboxView, type InboxItem, itemKey } from "./InboxView";
@@ -32,9 +33,24 @@ export function InboxScreen({
   returnKey: string | null;
   onRemind: (refs: ThreadRef[]) => void;
 }) {
+  const prefs = useAddressPrefs();
+  // Addresses mail in this list came in on (groups, aliases), most used first.
+  const addresses = useMemo(() => {
+    const seen = new Map<string, { via: NonNullable<Thread["via"]>; n: number }>();
+    for (const t of threads) if (t.via) seen.set(t.via.email, { via: t.via, n: (seen.get(t.via.email)?.n ?? 0) + 1 });
+    return [...seen.values()].sort((a, b) => b.n - a.n).map((x) => x.via);
+  }, [threads]);
+  const [only, setOnly] = useState<string | null>(null);
+  const address = only && addresses.some((a) => a.email === only) ? only : null;
+  const onlyVia = addresses.find((a) => a.email === address);
+  const shown = useMemo(() => (address ? threads.filter((t) => t.via?.email === address) : threads), [threads, address]);
+  const nextAddress = () => {
+    const i = addresses.findIndex((a) => a.email === address);
+    setOnly(i + 1 < addresses.length ? addresses[i + 1].email : null);
+  };
   const { people, stacks } = useMemo(
-    () => (starred ? { people: threads, stacks: [] } : groupInbox(threads)),
-    [threads, starred],
+    () => (starred ? { people: shown, stacks: [] } : groupInbox(shown)),
+    [shown, starred],
   );
   const items: InboxItem[] = useMemo(
     () => [
@@ -139,6 +155,7 @@ export function InboxScreen({
       sel.release();
       onRemind(refs(cur));
     },
+    "shift+a": () => addresses.length > 0 && nextAddress(),
   });
 
   const commands: Command[] = [];
@@ -183,6 +200,13 @@ export function InboxScreen({
       run: () => void act(st.threads.map(refOf), "archive", `Archived ${plural(st.threads.length, "message")}`),
     });
   }
+  if (address) {
+    commands.push({ id: "addr-all", group: "Mail", label: "Show mail to every address", icon: "inbox", shortcut: "⇧A", run: () => setOnly(null) });
+  }
+  for (const a of addresses) {
+    if (a.email === address) continue;
+    commands.push({ id: `addr-${a.email}`, group: "Mail", label: `Only mail to ${addressLabel(a, prefs)} (${a.email})`, icon: "mail", run: () => setOnly(a.email) });
+  }
   useScreenCommands({
     context: sel.bulk ? [`${convs} selected`] : cur?.type === "thread" ? [threadSender(cur.thread), cur.thread.subject] : cur?.type === "stack" ? [stackMeta[cur.stack.kind].label] : null,
     commands,
@@ -199,6 +223,8 @@ export function InboxScreen({
       onSelect={sel.select}
       onOpen={open}
       starredView={starred}
+      prefs={prefs}
+      onlyAddress={onlyVia ? addressLabel(onlyVia, prefs) : undefined}
     />
   );
 }

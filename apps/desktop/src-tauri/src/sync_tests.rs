@@ -269,7 +269,7 @@ Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/h
 --b\r\nContent-Type: application/pdf; name=\"Contract.pdf\"\r\nContent-Disposition: attachment; filename=\"Contract.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0=\r\n--b--\r\n";
     let v = json!({ "id": "m1", "threadId": "t1", "labelIds": ["INBOX"], "snippet": "", "internalDate": "1765180800000", "raw": encode_raw(mime_text.as_bytes()) });
     let raw: comet_gmail::api::RawMessage = serde_json::from_value(v.clone()).unwrap();
-    state.store().upsert_message(&mime::parse(ME, &raw).unwrap()).unwrap();
+    state.store().upsert_message(&mime::parse(ME, &[], &raw).unwrap()).unwrap();
     mount_message(&server, v).await;
 
     let images = crate::reader::inline_images(&state, ME, "m1").await.unwrap();

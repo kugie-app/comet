@@ -259,6 +259,23 @@ impl Gmail {
             .await
     }
 
+    /// The account's send-as addresses (its aliases), lowercased. `gmail.modify` covers this.
+    pub async fn send_as(&self, account: &str) -> Result<Vec<String>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Item {
+            send_as_email: String,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct List {
+            #[serde(default)]
+            send_as: Vec<Item>,
+        }
+        let l: List = self.call(account, reqwest::Method::GET, "/settings/sendAs", &[], None).await?;
+        Ok(l.send_as.into_iter().map(|i| i.send_as_email.to_lowercase()).collect())
+    }
+
     pub async fn get_labels(&self, account: &str, id: &str) -> Result<MessageRef> {
         self.call(account, reqwest::Method::GET, &format!("/messages/{id}"), &[("format", "minimal".into())], None)
             .await

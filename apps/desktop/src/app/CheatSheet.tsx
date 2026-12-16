@@ -41,6 +41,7 @@ const SECTIONS: { title: string; keys: [string, string][] }[] = [
     keys: [
       ["⌃1…⌃9", "Only one account"],
       ["⌃0", "All accounts"],
+      ["⇧A", "Only mail to one address, in turn"],
       ["⌘,", "Settings"],
       ["I", "Load images"],
       ["Space", "Quick Look the attachment"],

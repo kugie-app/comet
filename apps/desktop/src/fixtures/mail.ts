@@ -27,6 +27,8 @@ type Seed = {
   html?: string;
   attachments?: { filename: string; mime: string; size: number }[];
   listUnsubscribe?: boolean;
+  /** The group or alias it came in on. */
+  via?: [string, string];
 };
 
 const seeds: Seed[] = [
@@ -56,6 +58,7 @@ const seeds: Seed[] = [
     account: WORK,
     id: "t-offsite",
     from: ["Theo Wibowo", "theo@kugie.example"],
+    via: ["Team", "team@kugie.example"],
     subject: "Offsite dates",
     body: "Works for me, let's lock the 14th and book the train.",
     ago: 1 * day + 3 * hour,
@@ -190,6 +193,7 @@ export function buildFixtureMail(now: number): { threads: Thread[]; messages: Me
         precedence: s.kind && s.kind !== "person" ? "bulk" : null,
         messageIdHeader: `<${s.id}-m${i}@fixture.example>`,
         referencesHeader: null,
+        via: s.via ? { name: s.via[0], email: s.via[1] } : null,
         attachments: isLast
           ? (s.attachments ?? []).map((a, index) => ({ ...a, index, contentId: null, inline: false }))
           : [],
@@ -212,6 +216,7 @@ export function buildFixtureMail(now: number): { threads: Thread[]; messages: Me
       kind: s.kind ?? "person",
       kindSource: "rules",
       unsubscribeId: s.listUnsubscribe ? `${s.id}-m${count - 1}` : null,
+      via: s.via ? { name: s.via[0], email: s.via[1] } : null,
     });
   }
   return { threads, messages };

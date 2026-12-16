@@ -4,6 +4,7 @@ import { timed } from "./diag";
 import type {
   Account,
   AccountStats,
+  InboxAddress,
   AiPatch,
   AiSettings,
   SortReport,
@@ -45,6 +46,7 @@ type Commands = {
   threads_act: { args: { threads: ThreadRef[]; action: Action }; result: null };
   sync_now: { args: { wait?: boolean }; result: null };
   app_restart: { args: Record<string, never>; result: null };
+  addresses_list: { args: Record<string, never>; result: InboxAddress[] };
   cache_stats: { args: Record<string, never>; result: { messages: number } };
   sender_move: { args: { email: string; kind: ThreadKind | "muted" }; result: number };
   sender_unsubscribe: { args: { account: string; messageId: string }; result: Unsubscribed };

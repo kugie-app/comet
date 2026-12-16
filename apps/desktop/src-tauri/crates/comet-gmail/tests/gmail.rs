@@ -246,7 +246,7 @@ fn builds_and_parses_mail_with_attachments() {
     };
     let bytes = mime::build(&out).unwrap();
     let r = raw(&bytes, &["INBOX", "UNREAD", "CATEGORY_PERSONAL"]);
-    let m = mime::parse("You@Kugie.app", &r).unwrap();
+    let m = mime::parse("You@Kugie.app", &[], &r).unwrap();
     assert_eq!(m.account_id, "you@kugie.app");
     assert_eq!(m.from.email, "you@kugie.app");
     assert_eq!(m.to[0].name, "Ayu Pratiwi");
@@ -265,11 +265,51 @@ fn builds_and_parses_mail_with_attachments() {
 #[test]
 fn parses_bulk_headers() {
     let bytes = b"From: Weekly Brief <news@weekly.example>\r\nTo: you@kugie.app\r\nSubject: Issue 12\r\nList-Unsubscribe: <https://weekly.example/u/1>, <mailto:u@weekly.example>\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\nPrecedence: Bulk\r\nMessage-ID: <x@weekly.example>\r\nContent-Type: text/plain\r\n\r\nHello\r\n";
-    let m = mime::parse("you@kugie.app", &raw(bytes, &["INBOX", "CATEGORY_UPDATES"])).unwrap();
+    let m = mime::parse("you@kugie.app", &[], &raw(bytes, &["INBOX", "CATEGORY_UPDATES"])).unwrap();
     assert_eq!(m.from.name, "Weekly Brief");
     assert!(m.list_unsubscribe.as_deref().unwrap().contains("https://weekly.example/u/1"));
     assert!(m.list_unsubscribe_post);
     assert_eq!(m.precedence.as_deref(), Some("bulk"));
     assert_eq!(m.message_id_header.as_deref(), Some("<x@weekly.example>"));
     assert_eq!(m.body_html, None);
+}
+
+#[test]
+fn group_mail_names_the_real_sender_and_the_group() {
+    let bytes = b"From: 'OpenRouter' via Company <company@kugie.app>\r\nTo: Company <company@kugie.app>\r\nSubject: [company] Your invoice\r\nX-Original-Sender: hello@openrouter.example\r\nX-Original-From: OpenRouter <hello@openrouter.example>\r\nMailing-list: list company@kugie.app; contact company+owners@kugie.app\r\nList-ID: <company.kugie.app>\r\nX-Google-Group-Id: 123\r\nContent-Type: text/plain\r\n\r\nHi\r\n";
+    let m = mime::parse("seta@kugie.app", &[], &raw(bytes, &["INBOX"])).unwrap();
+    assert_eq!(m.from, Addr { name: "OpenRouter".into(), email: "hello@openrouter.example".into() });
+    assert_eq!(m.via, Some(Addr { name: "Company".into(), email: "company@kugie.app".into() }));
+    assert_eq!(m.reply_to.as_deref(), Some("company@kugie.app"), "a reply still goes to the group, as in Gmail");
+}
+
+#[test]
+fn group_mail_without_original_headers_keeps_the_name_from_via() {
+    let bytes = b"From: \"'Ayu Pratiwi' via Design\" <design@lumen.example>\r\nTo: design@lumen.example\r\nSubject: Review\r\nX-Original-Sender: ayu@lumen.example\r\nX-Google-Group-Id: 9\r\nList-Post: <https://groups.google.com/a/lumen.example/group/design/post>, <mailto:design@lumen.example>\r\nContent-Type: text/plain\r\n\r\nHi\r\n";
+    let m = mime::parse("you@lumen.example", &[], &raw(bytes, &["INBOX"])).unwrap();
+    assert_eq!(m.from, Addr { name: "Ayu Pratiwi".into(), email: "ayu@lumen.example".into() });
+    assert_eq!(m.via.unwrap().email, "design@lumen.example");
+}
+
+#[test]
+fn newsletters_with_list_id_are_not_groups() {
+    let bytes = b"From: Weekly <news@weekly.example>\r\nTo: you@kugie.app\r\nSubject: Issue\r\nList-Id: Weekly <weekly.example>\r\nContent-Type: text/plain\r\n\r\nHi\r\n";
+    let m = mime::parse("you@kugie.app", &[], &raw(bytes, &["INBOX"])).unwrap();
+    assert_eq!(m.via, None);
+    assert_eq!(m.from.email, "news@weekly.example");
+}
+
+#[test]
+fn aliases_and_plus_addresses_are_the_address_mail_came_in_on() {
+    let aliases = vec!["you@kugie.app".to_string(), "hello@kugie.app".to_string()];
+    let to_alias = b"From: Ayu <ayu@lumen.example>\r\nTo: hello@kugie.app\r\nSubject: Hi\r\nContent-Type: text/plain\r\n\r\nHi\r\n";
+    let m = mime::parse("you@kugie.app", &aliases, &raw(to_alias, &["INBOX"])).unwrap();
+    assert_eq!(m.via.unwrap().email, "hello@kugie.app");
+    let plus = b"From: Shop <orders@shop.example>\r\nTo: you+shop@kugie.app\r\nSubject: Hi\r\nContent-Type: text/plain\r\n\r\nHi\r\n";
+    let m = mime::parse("you@kugie.app", &[], &raw(plus, &["INBOX"])).unwrap();
+    assert_eq!(m.via.unwrap().email, "you+shop@kugie.app");
+    let direct = b"From: Ayu <ayu@lumen.example>\r\nTo: you@kugie.app, hello@kugie.app\r\nSubject: Hi\r\nContent-Type: text/plain\r\n\r\nHi\r\n";
+    assert_eq!(mime::parse("you@kugie.app", &aliases, &raw(direct, &["INBOX"])).unwrap().via, None, "mail to you directly has no chip");
+    let bcc = b"From: Ayu <ayu@lumen.example>\r\nTo: bima@lumen.example\r\nDelivered-To: you@kugie.app\r\nSubject: Hi\r\nContent-Type: text/plain\r\n\r\nHi\r\n";
+    assert_eq!(mime::parse("you@kugie.app", &aliases, &raw(bcc, &["INBOX"])).unwrap().via, None, "a Bcc to you is not an alias");
 }

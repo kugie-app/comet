@@ -58,7 +58,11 @@ export type Thread = {
   kind: ThreadKind;
   kindSource: "rules" | "ai" | "override";
   unsubscribeId: string | null;
+  /** The address the mail came in on when it isn't the account's own: a Google Group, an alias. */
+  via?: Addr | null;
 };
+
+export type InboxAddress = { email: string; name: string; threads: number };
 
 export type Unsubscribed = { how: "oneClick" } | { how: "email" } | { how: "openPage"; url: string } | { how: "unavailable" };
 
@@ -93,6 +97,7 @@ export type Message = {
   messageIdHeader: string | null;
   referencesHeader: string | null;
   attachments: AttachmentMeta[];
+  via?: Addr | null;
 };
 
 export type ThreadDetail = { thread: Thread; messages: Message[] };

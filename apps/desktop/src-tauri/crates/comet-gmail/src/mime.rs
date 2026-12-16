@@ -16,13 +16,32 @@ fn addrs(a: Option<&Address>) -> Vec<Addr> {
         .collect()
 }
 
-pub fn parse(account_id: &str, raw: &RawMessage) -> crate::Result<Message> {
+/// Parses one raw message. `aliases` are the account's other addresses (Gmail's send-as list):
+/// mail that reached the account through one of them is marked with it, like Group mail.
+pub fn parse(account_id: &str, aliases: &[String], raw: &RawMessage) -> crate::Result<Message> {
     let bytes = raw.bytes()?;
     let parsed = MessageParser::default()
         .parse(&bytes)
         .ok_or_else(|| crate::Error::Other(format!("could not parse message {}", raw.id)))?;
-    let from = addrs(parsed.from()).into_iter().next().unwrap_or_default();
-    let header_text = |name: &str| parsed.header_raw(name).map(|v| v.trim().to_string());
+    let header_text = |name: &str| parsed.header_raw(name).map(|v| v.split_whitespace().collect::<Vec<_>>().join(" "));
+    let to = addrs(parsed.to());
+    let cc = addrs(parsed.cc());
+    let mut from = addrs(parsed.from()).into_iter().next().unwrap_or_default();
+    let mut reply_to = addrs(parsed.reply_to()).into_iter().next().map(|a| a.email);
+    let group = google_group(&header_text, &from);
+    let via = match group {
+        Some(g) => {
+            if let Some(real) = g.sender {
+                // Replies still go where Gmail would send them: to the group, unless it set Reply-To.
+                if reply_to.is_none() {
+                    reply_to = Some(g.address.email.clone());
+                }
+                from = real;
+            }
+            Some(g.address)
+        }
+        None => alias_used(account_id, aliases, &to, &cc, &header_text),
+    };
     let attachments = parsed
         .attachments()
         .enumerate()
@@ -45,9 +64,9 @@ pub fn parse(account_id: &str, raw: &RawMessage) -> crate::Result<Message> {
         thread_id: raw.thread_id.clone(),
         internal_date: raw.internal_date.parse().unwrap_or(0),
         from,
-        to: addrs(parsed.to()),
-        cc: addrs(parsed.cc()),
-        reply_to: addrs(parsed.reply_to()).into_iter().next().map(|a| a.email),
+        to,
+        cc,
+        reply_to,
         subject: parsed.subject().unwrap_or("").to_string(),
         snippet: html_unescape(&raw.snippet),
         body_text: parsed.body_text(0).map(|t| t.to_string()).filter(|_| parsed.text_body.first().is_some_and(|&i| !is_html_part(&parsed, i))),
@@ -63,7 +82,104 @@ pub fn parse(account_id: &str, raw: &RawMessage) -> crate::Result<Message> {
         message_id_header: parsed.message_id().map(|m| format!("<{m}>")),
         references_header: header_text("References"),
         attachments,
+        via,
     })
+}
+
+struct Group {
+    address: Addr,
+    /// The real sender, when the group rewrote From to its own address ("'X' via Group").
+    sender: Option<Addr>,
+}
+
+/// "Name <a@b>" or "a@b".
+fn one_addr(s: &str) -> Option<Addr> {
+    let s = s.trim();
+    let (name, email) = match (s.rfind('<'), s.rfind('>')) {
+        (Some(l), Some(r)) if l < r => (s[..l].trim().trim_matches(['"', '\'']).trim(), s[l + 1..r].trim()),
+        _ => ("", s),
+    };
+    email.contains('@').then(|| Addr { name: name.to_string(), email: email.to_lowercase() })
+}
+
+/// "'OpenRouter' via Company" into ("OpenRouter", "Company").
+fn split_via(name: &str) -> Option<(String, String)> {
+    let (who, group) = name.rsplit_once(" via ")?;
+    Some((who.trim().trim_matches(['"', '\'']).trim().to_string(), group.trim().to_string()))
+}
+
+/// A Google Group (or another list that names itself the same way) the mail came through.
+/// Newsletters carry List-Id too, so only Google's own headers count.
+fn google_group(header: &dyn Fn(&str) -> Option<String>, from: &Addr) -> Option<Group> {
+    let mailing_list = header("Mailing-list");
+    if header("X-Google-Group-Id").is_none() && mailing_list.is_none() {
+        return None;
+    }
+    // "list company@kugie.app; contact company+owners@kugie.app"
+    let email = mailing_list
+        .as_deref()
+        .and_then(|m| m.split(';').find_map(|p| p.trim().strip_prefix("list ").map(|e| e.trim().to_lowercase())))
+        .or_else(|| {
+            header("List-Post")?
+                .split(',')
+                .find_map(|p| p.trim().trim_matches(['<', '>']).strip_prefix("mailto:").map(|e| e.to_lowercase()))
+        })
+        .filter(|e| e.contains('@'))?;
+    let via_name = split_via(&from.name);
+    // "Company <company.kugie.app>"
+    let list_name = header("List-Id")
+        .and_then(|l| l.split('<').next().map(|n| n.trim().trim_matches('"').to_string()))
+        .filter(|n| !n.is_empty());
+    let name = via_name.as_ref().map(|(_, g)| g.clone()).or(list_name).unwrap_or_default();
+    let rewritten = from.email.eq_ignore_ascii_case(&email);
+    let sender = if rewritten {
+        header("X-Original-From")
+            .and_then(|f| one_addr(&f))
+            .or_else(|| header("X-Original-Sender").and_then(|s| one_addr(&s)))
+            .map(|mut a| {
+                if a.name.is_empty() {
+                    a.name = via_name.as_ref().map(|(w, _)| w.clone()).unwrap_or_default();
+                }
+                a
+            })
+    } else {
+        None
+    };
+    Some(Group { address: Addr { name, email }, sender })
+}
+
+/// An alias or plus-address of the account the mail was sent to, when the account's own
+/// address isn't among the recipients.
+fn alias_used(
+    account: &str,
+    aliases: &[String],
+    to: &[Addr],
+    cc: &[Addr],
+    header: &dyn Fn(&str) -> Option<String>,
+) -> Option<Addr> {
+    let account = account.to_lowercase();
+    let recipients: Vec<&Addr> = to.iter().chain(cc).collect();
+    if recipients.iter().any(|r| r.email.eq_ignore_ascii_case(&account)) {
+        return None;
+    }
+    let (local, domain) = account.split_once('@')?;
+    let is_ours = |e: &str| {
+        let e = e.to_lowercase();
+        let plus = e.split_once('@').is_some_and(|(l, d)| d == domain && l.split_once('+').is_some_and(|(base, _)| base == local));
+        plus || aliases.iter().any(|a| a.eq_ignore_ascii_case(&e) && !a.eq_ignore_ascii_case(&account))
+    };
+    recipients
+        .iter()
+        .find(|r| is_ours(&r.email))
+        .map(|r| Addr { name: r.name.clone(), email: r.email.to_lowercase() })
+        .or_else(|| {
+            // Bcc'd to an alias: only the delivery headers name it.
+            ["X-Original-To", "Delivered-To"]
+                .iter()
+                .filter_map(|h| header(h))
+                .find(|e| is_ours(e))
+                .map(|e| Addr { name: String::new(), email: e.to_lowercase() })
+        })
 }
 
 fn is_html_part(m: &mail_parser::Message, i: u32) -> bool {

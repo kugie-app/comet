@@ -2,6 +2,7 @@ import { ConversationRow, HANG, SectionLabel, StackRow } from "@comet/ui";
 import { useEffect, useRef } from "react";
 import { dayLabels } from "../lib/time";
 import type { Account, Thread } from "../lib/types";
+import { type AddressPrefs, addressTag, subjectWithoutTag } from "./addresses";
 import type { Stack } from "./data";
 import { senderSummary, threadSender } from "./data";
 
@@ -22,6 +23,8 @@ export function InboxView({
   onSelect,
   onOpen,
   starredView,
+  prefs = {},
+  onlyAddress,
 }: {
   people: Thread[];
   stacks: Stack[];
@@ -33,6 +36,9 @@ export function InboxView({
   onSelect: (i: number) => void;
   onOpen: (i: number) => void;
   starredView?: boolean;
+  prefs?: AddressPrefs;
+  /** Set when the list shows only mail to one address (⇧A). */
+  onlyAddress?: string;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -52,7 +58,7 @@ export function InboxView({
         <SectionLabel
           label={starredView ? "Starred" : "Waiting on you"}
           count={people.length}
-          note={syncing ? "syncing…" : undefined}
+          note={[onlyAddress && `only mail to ${onlyAddress} · ⇧A for more`, syncing && "syncing…"].filter(Boolean).join(" · ") || undefined}
         />
         {failing && (
           <div className="mb-3 rounded-control border border-danger/25 bg-danger/[0.06] px-3 py-2 text-meta text-ink-2">
@@ -65,7 +71,8 @@ export function InboxView({
               key={`${t.accountId}/${t.id}`}
               sender={threadSender(t)}
               count={t.messageCount}
-              subject={t.subject}
+              subject={subjectWithoutTag(t.subject, t.via, prefs)}
+              tag={addressTag(t, prefs)}
               snippet={t.snippet}
               day={days[i]}
               unread={t.unread}
