@@ -82,6 +82,7 @@ type Commands = {
   diag_ping: { args: Record<string, never>; result: null };
   diag_report: { args: Record<string, never>; result: string };
   crash_reports_status: { args: Record<string, never>; result: CrashReports };
+  crash_test: { args: Record<string, never>; result: boolean };
 };
 
 /** Whether this build can send crash reports, what the user answered, and whether it runs now. */

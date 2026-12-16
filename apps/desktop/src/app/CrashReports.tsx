@@ -1,6 +1,6 @@
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Switch, toast } from "@comet/ui";
 import { useEffect, useState } from "react";
-import { CONSENT_KEY } from "../lib/crash";
+import { CONSENT_KEY, sendTestReport } from "../lib/crash";
 import { call, type CrashReports } from "../lib/ipc";
 
 export const SENT = [
@@ -113,6 +113,22 @@ export function CrashReportsRow() {
         />
       </label>
       <Lists />
+      {status.active && (
+        <div>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              void Promise.all([call("crash_test"), sendTestReport()]).then(
+                ([core, ui]) => toast(core && ui ? "Test reports sent" : "Couldn't send a test report"),
+                () => toast("Couldn't send a test report"),
+              )
+            }
+          >
+            Send a test report
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

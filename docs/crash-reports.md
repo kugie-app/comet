@@ -28,4 +28,6 @@ Do this once, before the first release that has the Sentry variables (see RELEAS
 4. Create an org auth token for `SENTRY_AUTH_TOKEN` (repository secret).
 5. Optional: an alert for new issues, and one for the `hang` tag, so freezes show up next to crashes.
 
+To check a release end to end, turn crash reports on, restart, and press **Settings › About Comet › Send a test report**. Two events arrive, tagged `test:true`: one from the Rust core and one from the UI. Each message names `test-user@example.com`, which must show up as `<email>`. If it doesn't, scrubbing is broken.
+
 Hang reports are grouped by kind (fingerprint `hang` + kind). Each running copy of Comet sends at most one per kind every 10 minutes.

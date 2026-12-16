@@ -79,6 +79,19 @@ export async function startCrashReports(consent: string | null, version: string)
   return true;
 }
 
+/** "Send a test report": one error from the UI, carrying an address that must arrive masked. */
+export async function sendTestReport(): Promise<boolean> {
+  if (!DSN) return false;
+  const Sentry = await import("@sentry/react");
+  if (!Sentry.getClient()) return false;
+  Sentry.withScope((scope) => {
+    scope.setTag("test", "true");
+    Sentry.captureException(new Error("Test report from the UI for test-user@example.com"));
+  });
+  await Sentry.flush(2000);
+  return true;
+}
+
 /** Reports an error React caught in a render. A no-op when reporting is off. */
 export async function reportRenderError(error: unknown, componentStack?: string) {
   if (!DSN) return;

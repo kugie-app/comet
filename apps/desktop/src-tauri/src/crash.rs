@@ -135,6 +135,21 @@ pub fn flush() {
     }
 }
 
+/// Settings › About Comet › "Send a test report": proves reporting works end to end, and that
+/// scrubbing does (the address in the message must arrive as `<email>`). Returns false when off.
+#[tauri::command(async)]
+pub fn crash_test() -> bool {
+    if sentry::Hub::current().client().is_none() {
+        return false;
+    }
+    sentry::with_scope(
+        |scope| scope.set_tag("test", "true"),
+        || sentry::capture_message("Test report from the Rust core for test-user@example.com", sentry::Level::Info),
+    );
+    flush();
+    true
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CrashReports {

@@ -402,6 +402,7 @@ const handlers: Handlers = {
       return { account, id, until, subject: db.threads.find((t) => t.id === id)?.subject ?? "" };
     }),
   diag_ping: () => null,
+  crash_test: () => false,
   // Fixture builds have no DSN; `?crash=ask` shows the question, for screenshots.
   crash_reports_status: () => {
     const ask = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("crash") === "ask";

@@ -135,6 +135,7 @@ pub fn run() {
             diag::diag_ping,
             diag::diag_report,
             crash::crash_reports_status,
+            crash::crash_test,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
