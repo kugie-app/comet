@@ -10,7 +10,7 @@ Comet can send crash reports to Kugie's Sentry. It does so only for people who s
   - for a freeze, which kind it was (`main_thread_hang`, `store_lock_held`, `ipc_pending`, `ui_thread_stall`, `shortcut_blocked`), how long it lasted, and the place in Comet's code that held things up;
   - Comet's version, macOS version and the Mac's model;
   - up to 50 of Comet's own diagnostics lines from before the error (`ipc_slow cmd=threads_act ms=3200`).
-- **What a report never holds:** mail, subjects, names, email addresses, links, your IP address, or your Mac's name. Clicks, keystrokes, console output, network requests and screen recordings are never collected.
+- **What a report never holds:** mail, subjects, names, email addresses, links, your IP address, or your Mac's name. Clicks, keystrokes, console output, network requests and screen recordings are never collected. Like any server, Sentry sees the address a report comes from; with IP storage off it keeps only the country it maps to, never the address.
 - **How that's enforced:** every text field in a report goes through the same scrubber as the local log. It masks email addresses and cuts links to their domain. The scrubber runs once in the Rust core (`src-tauri/src/crash.rs`, `diag.rs`) and once in the UI (`src/lib/crash.ts`, `scrub.ts`), and tests feed both real-looking addresses, links and subjects. Sentry's SDK code isn't even downloaded into the UI unless you said yes.
 
 The local diagnostics log is separate and stays on your Mac (see the README).
