@@ -53,13 +53,15 @@ impl AppState {
         if waited > crate::diag::SLOW_LOCK {
             log::warn!("store_lock_wait ms={} at={}:{}", waited.as_millis(), at.file(), at.line());
         }
-        StoreGuard { guard, at, since: Instant::now() }
+        StoreGuard { guard: Some(guard), at, since: Instant::now() }
     }
 }
 
 /// A locked store that notes where it was taken and for how long it is held.
 pub struct StoreGuard<'a> {
-    guard: MutexGuard<'a, Store>,
+    /// Always `Some` until dropped: taken out in `drop` so the lock is released before a slow
+    /// hold is logged or reported, which would otherwise make the hold longer still.
+    guard: Option<MutexGuard<'a, Store>>,
     at: &'static Location<'static>,
     since: Instant,
 }
@@ -67,19 +69,20 @@ pub struct StoreGuard<'a> {
 impl Deref for StoreGuard<'_> {
     type Target = Store;
     fn deref(&self) -> &Store {
-        &self.guard
+        self.guard.as_ref().expect("held until dropped")
     }
 }
 
 impl DerefMut for StoreGuard<'_> {
     fn deref_mut(&mut self) -> &mut Store {
-        &mut self.guard
+        self.guard.as_mut().expect("held until dropped")
     }
 }
 
 impl Drop for StoreGuard<'_> {
     fn drop(&mut self) {
         let held = self.since.elapsed();
+        drop(self.guard.take());
         if held > crate::diag::SLOW_LOCK {
             log::warn!("store_lock_held ms={} at={}:{}", held.as_millis(), self.at.file(), self.at.line());
         }

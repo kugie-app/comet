@@ -23,12 +23,18 @@ const BATCH_EMIT: usize = 25;
 const ALIASES_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
 /// Bumped when parsing learns to keep something new, so mail still in view is read once more.
 const REPARSE_VERSION: &str = "1";
+/// Messages read again between saves of the re-read's progress.
+const REPARSE_CHUNK: usize = 200;
 
 fn aliases_key(account: &str) -> String {
     format!("aliases.{account}")
 }
 fn reparse_key(account: &str) -> String {
     format!("reparsed.{account}")
+}
+/// "{version}:{message id}": the last message an unfinished re-read got through.
+fn reparse_from_key(account: &str) -> String {
+    format!("reparse_from.{account}")
 }
 
 pub type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
@@ -184,22 +190,36 @@ impl Syncer {
 
     /// Reads mail still in view (inbox and starred) once more after an update that keeps more
     /// from each message, so it gets the new details without a full resync.
-    async fn reparse_visible(&self, account: &str) {
+    pub(crate) async fn reparse_visible(&self, account: &str) {
         let key = reparse_key(account);
         if self.state.store().setting(&key).ok().flatten().as_deref() == Some(REPARSE_VERSION) {
             return;
         }
-        let ids = match self.state.store().visible_message_ids(account) {
+        // Where an earlier try stopped, if it was reading for this same version.
+        let from_key = reparse_from_key(account);
+        let saved = self.state.store().setting(&from_key).ok().flatten();
+        let after = saved
+            .as_deref()
+            .and_then(|s| s.split_once(':'))
+            .filter(|(v, _)| *v == REPARSE_VERSION)
+            .map(|(_, id)| id.to_string());
+        let ids = match self.state.store().visible_message_ids(account, after.as_deref()) {
             Ok(ids) => ids,
             Err(_) => return,
         };
-        log::info!("reparse_started messages={}", ids.len());
-        match self.fetch_messages(account, ids).await {
-            Ok(_) => {
-                let _ = self.state.store().set_setting(&key, REPARSE_VERSION);
+        log::info!("reparse_started messages={} resumed={}", ids.len(), after.is_some());
+        // In chunks, saving progress after each: a failure then costs one chunk, not the lot.
+        for chunk in ids.chunks(REPARSE_CHUNK) {
+            if let Err(e) = self.fetch_messages(account, chunk.to_vec()).await {
+                log::warn!("reparse_failed error={e}");
+                return;
             }
-            Err(e) => log::warn!("reparse_failed error={e}"),
+            let last = chunk.last().expect("chunks are never empty");
+            let _ = self.state.store().set_setting(&from_key, &format!("{REPARSE_VERSION}:{last}"));
         }
+        let store = self.state.store();
+        let _ = store.set_setting(&key, REPARSE_VERSION);
+        let _ = store.set_setting(&from_key, "");
     }
 
     /// Hook for work that follows new mail: sorting into stacks, notifications.
