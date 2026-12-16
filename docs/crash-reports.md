@@ -31,3 +31,7 @@ Do this once, before the first release that has the Sentry variables (see RELEAS
 To check a release end to end, turn crash reports on, restart, and press **Settings › About Comet › Send a test report**. Two events arrive, tagged `test:true`: one from the Rust core and one from the UI. Each message names `test-user@example.com`, which must show up as `<email>`. If it doesn't, scrubbing is broken.
 
 Hang reports are grouped by kind (fingerprint `hang` + kind). Each running copy of Comet sends at most one per kind every 10 minutes.
+
+---
+
+Comet's Sentry account is provided through [Sentry's open-source program](https://sentry.io/for/open-source/). Thank you, Sentry.

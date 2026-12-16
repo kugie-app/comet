@@ -116,6 +116,17 @@ Issues and pull requests are welcome; start with [CONTRIBUTING.md](CONTRIBUTING.
 
 The easiest way to support Comet is to [give it a star](https://github.com/kugie-app/comet).
 
+## Supported by
+
+<a href="https://sentry.io">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sentry-wordmark-light.svg">
+    <img src="docs/assets/sentry-wordmark-dark.svg" alt="Sentry" height="32">
+  </picture>
+</a>
+
+Comet's crash reports run on [Sentry](https://sentry.io), which supports Comet through its open-source program. Thank you, Sentry. Crash reports are off unless you turn them on; [here's what they contain](docs/crash-reports.md).
+
 ## License
 
 [AGPL-3.0](LICENSE)
