@@ -70,6 +70,8 @@ pub fn run() {
             });
             Ok(())
         })
+        // Every command that touches the store is `async` or `#[tauri::command(async)]`: Tauri runs a
+        // plain sync command on the main thread, so waiting there for the store lock froze the window.
         .invoke_handler(tauri::generate_handler![
             accounts::oauth_client_status,
             accounts::oauth_client_set,

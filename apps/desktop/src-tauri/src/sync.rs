@@ -77,11 +77,13 @@ pub struct Syncer {
     pub state: Arc<AppState>,
     pub emit: Emit,
     locks: SyncLocks,
+    /// One replay of queued actions at a time per account, so no action reaches Gmail twice.
+    replays: SyncLocks,
 }
 
 impl Syncer {
     pub fn new(state: Arc<AppState>, emit: Emit) -> Self {
-        Syncer { state, emit, locks: SyncLocks::default() }
+        Syncer { state, emit, locks: SyncLocks::default(), replays: SyncLocks::default() }
     }
 
     fn changed(&self) {
@@ -105,6 +107,9 @@ impl Syncer {
         }
         let mut done = 0;
         let mut touched = vec![];
+        // Threads stored since the last progress emit: only these are sorted, so each batch costs
+        // the same however long the sync (sorting the whole list each time grew as n²).
+        let mut batch: Vec<(String, String)> = vec![];
         let mut first_error = None;
         while let Some(res) = tasks.join_next().await {
             let (id, parsed) = res.map_err(|e| Error::Other(e.to_string()))?;
@@ -112,6 +117,7 @@ impl Syncer {
             match parsed {
                 Ok(m) => {
                     touched.push((m.account_id.clone(), m.thread_id.clone()));
+                    batch.push((m.account_id.clone(), m.thread_id.clone()));
                     self.state.store().upsert_message(&m)?;
                 }
                 // A message deleted between list and get: skip it.
@@ -126,7 +132,8 @@ impl Syncer {
                     "sync-progress",
                     serde_json::to_value(SyncProgress { account_id: account.into(), done, total }).unwrap(),
                 );
-                self.after_store(&touched);
+                self.after_store(&batch);
+                batch.clear();
                 self.changed();
             }
         }
@@ -281,8 +288,9 @@ impl Syncer {
         }
     }
 
-    /// Applies an action to the cache now and queues it for Gmail.
-    pub async fn apply(&self, account: &str, thread_ids: &[String], op: ThreadOp) -> Result<(), Error> {
+    /// Applies an action to the cache now and queues it for Gmail. Returns as soon as the cache
+    /// has it: the queue reaches Gmail in the background, so a slow network never holds up the UI.
+    pub async fn apply(self: &Arc<Self>, account: &str, thread_ids: &[String], op: ThreadOp) -> Result<(), Error> {
         {
             let store = self.state.store();
             for t in thread_ids {
@@ -303,12 +311,17 @@ impl Syncer {
             }
         }
         self.changed();
-        self.replay_pending(account).await;
+        let this = self.clone();
+        let account = account.to_string();
+        tokio::spawn(async move { this.replay_pending(&account).await });
         Ok(())
     }
 
     /// Sends queued actions to Gmail in order. Stops at the first network failure so order holds.
+    /// Waits for a replay already running on this account, then sends whatever it left.
     pub async fn replay_pending(&self, account: &str) {
+        let lock = self.replays.get(account).await;
+        let _one_at_a_time = lock.lock().await;
         let ops = match self.state.store().pending_ops(account) {
             Ok(o) => o,
             Err(_) => return,

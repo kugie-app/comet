@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Message, ThreadDetail } from "../../lib/types";
-import { isBlank, emptyDraft, parseAddress, replyDraft } from "./draft";
+import { isBlank, emptyDraft, mailtoDraft, parseAddress, replyDraft } from "./draft";
 
 const ME = "you@kugie.app";
 const m = (over: Partial<Message>): Message =>
@@ -70,5 +70,23 @@ describe("addresses", () => {
   it("knows a blank draft", () => {
     expect(isBlank(emptyDraft(ME))).toBe(true);
     expect(isBlank({ ...emptyDraft(ME), text: "Hi" })).toBe(false);
+  });
+});
+
+describe("mailtoDraft", () => {
+  it("fills recipients, subject and body from the link", () => {
+    const d = mailtoDraft("mailto:ayu@example.com,bima@example.com?cc=rani@example.com&subject=Hello%20there&body=Line%201%0ALine%202", "me@x.com");
+    expect(d.account).toBe("me@x.com");
+    expect(d.to.map((a) => a.email)).toEqual(["ayu@example.com", "bima@example.com"]);
+    expect(d.cc.map((a) => a.email)).toEqual(["rani@example.com"]);
+    expect(d.subject).toBe("Hello there");
+    expect(d.text).toBe("Line 1\nLine 2");
+    expect(d.html).toBe("<p>Line 1</p><p>Line 2</p>");
+    expect(d.mode).toBe("new");
+  });
+
+  it("copes with a bare address and with bad escapes", () => {
+    expect(mailtoDraft("MAILTO:ayu@example.com", "me@x.com").to).toEqual([{ name: "", email: "ayu@example.com" }]);
+    expect(mailtoDraft("mailto:?subject=100%", "me@x.com").subject).toBe("100%");
   });
 });

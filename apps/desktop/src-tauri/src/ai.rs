@@ -722,12 +722,12 @@ pub fn remove_key(state: &AppState) -> CmdResult<AiSettings> {
     Ok(settings(state))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_settings(state: State<'_, Arc<AppState>>) -> AiSettings {
     settings(&state)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_update(state: State<'_, Arc<AppState>>, patch: AiPatch) -> CmdResult<AiSettings> {
     update(&state, patch)
 }
@@ -737,7 +737,7 @@ pub async fn ai_set_key(state: State<'_, Arc<AppState>>, key: String) -> CmdResu
     set_key(&state, &key).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_remove_key(state: State<'_, Arc<AppState>>) -> CmdResult<AiSettings> {
     remove_key(&state)
 }
@@ -771,7 +771,7 @@ pub async fn ai_summary(
     summary(&state, &account, &thread_id).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ai_usage(state: State<'_, Arc<AppState>>, days: i64) -> CmdResult<UsageReport> {
     usage(&state, days, Local::now().date_naive())
 }

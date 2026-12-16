@@ -236,13 +236,13 @@ impl Outbox {
 
 // ---- commands ----------------------------------------------------------------------------------
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn contacts_search(state: State<'_, Arc<AppState>>, query: String) -> CmdResult<Vec<Addr>> {
     let found = state.store().contacts(&query, 20)?;
     Ok(found.into_iter().filter(|a| !crate::sort::is_robot(&a.email)).take(8).collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn compose_attach(staging: State<'_, Arc<Staging>>, filename: String, mime: String, data: String) -> CmdResult<StagedFile> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
@@ -251,7 +251,7 @@ pub fn compose_attach(staging: State<'_, Arc<Staging>>, filename: String, mime: 
     Ok(staging.add(&filename, &mime, bytes))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn compose_attach_path(staging: State<'_, Arc<Staging>>, path: String) -> CmdResult<StagedFile> {
     let p = std::path::Path::new(&path);
     let bytes = std::fs::read(p).map_err(|e| CmdError::invalid(format!("Could not read {path}: {e}")))?;
@@ -259,7 +259,7 @@ pub fn compose_attach_path(staging: State<'_, Arc<Staging>>, path: String) -> Cm
     Ok(staging.add(&name, mime_for(&name), bytes))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn compose_detach(staging: State<'_, Arc<Staging>>, id: String) {
     staging.remove(&id);
 }
@@ -291,7 +291,7 @@ pub struct Queued {
 }
 
 /// Queues a message. Without `sendAt` it goes after the undo window.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn send_queue(
     state: State<'_, Arc<AppState>>,
     staging: State<'_, Arc<Staging>>,
@@ -306,7 +306,7 @@ pub fn send_queue(
 }
 
 /// Takes a queued message back. Returns its draft, or nothing when it has already gone.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn send_cancel(state: State<'_, Arc<AppState>>, id: String) -> CmdResult<Option<Draft>> {
     let store = state.store();
     if !store.cancel_outbox(&id)? {
@@ -316,7 +316,7 @@ pub fn send_cancel(state: State<'_, Arc<AppState>>, id: String) -> CmdResult<Opt
     Ok(draft)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn outbox_list(state: State<'_, Arc<AppState>>) -> CmdResult<Vec<Queued>> {
     Ok(state
         .store()
@@ -326,12 +326,12 @@ pub fn outbox_list(state: State<'_, Arc<AppState>>) -> CmdResult<Vec<Queued>> {
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn setting_get(state: State<'_, Arc<AppState>>, key: String) -> CmdResult<Option<String>> {
     Ok(state.store().setting(&key)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn setting_set(state: State<'_, Arc<AppState>>, key: String, value: String) -> CmdResult<()> {
     Ok(state.store().set_setting(&key, &value)?)
 }

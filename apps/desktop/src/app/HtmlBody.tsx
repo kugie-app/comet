@@ -38,12 +38,21 @@ export function HtmlBody({
       window.dispatchEvent(copy);
       if (copy.defaultPrevented) e.preventDefault();
     });
-    doc.addEventListener("click", (e) => {
-      const a = (e.target as Element | null)?.closest?.("a[href]");
+    // Links open in the browser (or the composer, for mailto:). Capture phase, so nothing in the
+    // message can stop the click first; auxclick covers the middle button.
+    const onLink = (e: MouseEvent) => {
+      if (e.type === "auxclick" && e.button !== 1) return;
+      const target = e.target as Node | null;
+      // Nodes come from the iframe's realm, so `instanceof Element` would be false: check nodeType.
+      const el = target?.nodeType === 1 ? (target as Element) : target?.parentElement;
+      const a = el?.closest?.("a[href], area[href]");
       if (!a) return;
       e.preventDefault();
+      e.stopPropagation();
       void openUrl(a.getAttribute("href") ?? "");
-    });
+    };
+    doc.addEventListener("click", onLink, true);
+    doc.addEventListener("auxclick", onLink, true);
   };
 
   return (

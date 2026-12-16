@@ -86,7 +86,7 @@ pub async fn remote(sync: &Syncer, query: &str) -> CmdResult<Vec<Thread>> {
     Ok(out)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn search_local(state: State<'_, Arc<AppState>>, query: String) -> CmdResult<Vec<Thread>> {
     local(&state, &query)
 }

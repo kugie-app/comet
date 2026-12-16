@@ -23,21 +23,25 @@ export function offerUndo(message: string, fn: () => Promise<void>, duration?: n
   toast(message, { duration, action: { label: "Undo  Z", onClick: () => void undo() } });
 }
 
-/** Runs an action, shows the Paper toast with Undo (Z), and remembers it for `undo()`. */
+/**
+ * Runs an action, shows the Paper toast with Undo (Z), and remembers it for `undo()`.
+ * Optimistic: the toast and Undo are there at once. The backend applies the action to the
+ * cache and queues it for Gmail, so only a local failure comes back, and then it is shown.
+ */
 export async function act(threads: ThreadRef[], action: Action, message?: string) {
   if (threads.length === 0) return;
-  try {
-    await call("threads_act", { threads, action });
-  } catch (e) {
-    toast(errorMessage(e));
-    return;
-  }
   const back = inverse[action];
   const revert = back ? () => call("threads_act", { threads, action: back }).then(() => {}) : null;
   if (message && revert) offerUndo(message, revert);
   else {
     last = revert;
     if (message) toast(message);
+  }
+  try {
+    await call("threads_act", { threads, action });
+  } catch (e) {
+    if (last === revert) last = null;
+    toast(errorMessage(e));
   }
 }
 

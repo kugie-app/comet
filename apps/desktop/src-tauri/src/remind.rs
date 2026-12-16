@@ -14,7 +14,7 @@ use crate::mail::Action;
 use crate::sync::{Syncer, ThreadOp};
 
 /// Brings back every thread due at `now`. Returns how many came back.
-pub async fn return_due(sync: &Syncer, now: i64) -> usize {
+pub async fn return_due(sync: &Arc<Syncer>, now: i64) -> usize {
     let due = sync.state.store().due_snoozes(now).unwrap_or_default();
     let mut back = 0;
     for s in &due {
@@ -62,7 +62,7 @@ pub struct Reminder {
     pub subject: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn reminders_list(sync: State<'_, Arc<Syncer>>) -> CmdResult<Vec<Reminder>> {
     let store = sync.state.store();
     Ok(store
