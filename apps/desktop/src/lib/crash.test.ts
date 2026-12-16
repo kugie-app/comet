@@ -1,6 +1,6 @@
 import type { ErrorEvent } from "@sentry/react";
 import { describe, expect, it } from "vitest";
-import { scrubEvent, startCrashReports } from "./crash";
+import { isReportableHang, scrubEvent, startCrashReports } from "./crash";
 
 describe("crash reports", () => {
   it("never start without a yes, or in a build without a DSN", async () => {
@@ -34,5 +34,14 @@ describe("crash reports", () => {
     for (const leak of ["rani@", "me@x.com", "1.2.3.4", "Setas-MacBook", "thread=abc", "lunch", "token=1", "bima@", "secret", "/Users/seta", "Payroll", "Jakarta", '"hi"'])
       expect(json, leak).not.toContain(leak);
     expect(e.exception?.values?.[0]?.value).toBe("can't open https://x.com/…");
+  });
+});
+
+describe("isReportableHang", () => {
+  it("reports a UI stall only from 3 s, and other hangs always", () => {
+    expect(isReportableHang("ui_thread_stall", "ui_thread_stall ms=1001")).toBe(false);
+    expect(isReportableHang("ui_thread_stall", "ui_thread_stall ms=3400")).toBe(true);
+    expect(isReportableHang("ipc_pending", "ipc_pending cmd=threads_act ms=15000")).toBe(true);
+    expect(isReportableHang("ipc_slow", "ipc_slow cmd=x ms=9000")).toBe(false);
   });
 });

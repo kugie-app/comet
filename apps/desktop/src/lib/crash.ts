@@ -16,6 +16,20 @@ export const crashReportsAvailable = !!DSN;
 
 /** Diagnostics events that mean Comet stopped responding: reported as warnings, grouped by kind. */
 const HANGS = new Set(["ipc_pending", "ui_thread_stall", "shortcut_blocked"]);
+/**
+ * A UI stall is logged from 1 s, but only one a person would notice as a freeze is reported:
+ * a timer a second late is often macOS throttling a window in the background, not a hang.
+ */
+const REPORT_FROM_MS: Record<string, number> = { ui_thread_stall: 3_000 };
+
+/** Whether a diagnostics line is a freeze worth a report (rate limits aside). */
+export function isReportableHang(event: string, text: string): boolean {
+  if (!HANGS.has(event)) return false;
+  const min = REPORT_FROM_MS[event];
+  if (min === undefined) return true;
+  const ms = Number(/\bms=(\d+)/.exec(text)?.[1] ?? 0);
+  return ms >= min;
+}
 const lastHang = new Map<string, number>();
 
 /** Removes what could point at a person, and scrubs every text field. */
@@ -66,14 +80,17 @@ export async function startCrashReports(consent: string | null, version: string)
   setDiagSink((level, event, text) => {
     if (level === "debug") return;
     Sentry.addBreadcrumb({ category: "diag", level: level === "warn" ? "warning" : level, message: text });
-    if (!HANGS.has(event)) return;
+    if (!isReportableHang(event, text)) return;
     const now = Date.now();
     if (now - (lastHang.get(event) ?? 0) < 10 * 60_000) return;
     lastHang.set(event, now);
     Sentry.withScope((scope) => {
       scope.setFingerprint(["hang", event]);
       scope.setTag("hang", event);
-      Sentry.captureMessage(text, "warning");
+      // An error named "Hang" so the issue reads "Hang: ui_thread_stall ms=3400", not "callback".
+      const hang = new Error(text);
+      hang.name = "Hang";
+      Sentry.captureException(hang, { level: "warning" });
     });
   });
   return true;
