@@ -17,6 +17,7 @@
   "dependencies": {
     "@comet/tokens": "workspace:^",
     "@comet/ui": "workspace:^",
+    "@sentry/react": "^11.27.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-log": "^2",
     "@tauri-apps/plugin-opener": "^2",
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@comet/tsconfig": "workspace:*",
+    "@sentry/vite-plugin": "^11.27.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.13.0",
     "@testing-library/jest-dom": "^6.9.1",

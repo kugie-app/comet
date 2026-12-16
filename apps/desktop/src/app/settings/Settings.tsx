@@ -28,6 +28,7 @@ import { useKeys } from "../keys";
 import { AiPane } from "./Ai";
 import { AddressesSection } from "./Addresses";
 import { AiUsagePane } from "./AiUsage";
+import { CrashReportsRow } from "../CrashReports";
 import { DiagnosticsRow } from "./Diagnostics";
 
 export type SettingsSection = "general" | "accounts" | "ai" | "usage" | "shortcuts" | "about";
@@ -430,6 +431,15 @@ function ToggleRow({
   );
 }
 
+/** The crash-report switch, with its own divider, only in builds that can report. */
+function CrashReportsSection() {
+  return (
+    <div className="border-t border-line pt-4 empty:hidden">
+      <CrashReportsRow />
+    </div>
+  );
+}
+
 function AboutPane() {
   const [version, setVersion] = useState("0.1.0");
   useEffect(() => {
@@ -454,6 +464,7 @@ function AboutPane() {
         <div className="border-t border-line pt-4">
           <DiagnosticsRow />
         </div>
+        <CrashReportsSection />
         <div className="flex gap-2 border-t border-line pt-4">
           <Button variant="secondary" size="sm" onClick={() => void openUrl("https://github.com/kugie-app/comet")}>
             Source code ↗

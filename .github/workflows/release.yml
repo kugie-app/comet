@@ -27,6 +27,13 @@ jobs:
       APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # Crash reports (optional; see RELEASING.md). Without them the release builds without
+      # Sentry: no DSN in the app, no source maps, no debug-symbol upload.
+      SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
     steps:
       - uses: actions/checkout@v7
 
@@ -85,6 +92,22 @@ jobs:
           releaseBody: Download the .dmg below and drag Comet to Applications. Comet updates itself from here on.
           releaseDraft: true
           includeUpdaterJson: true
+
+      # The Rust debug symbols live in .dSYM bundles next to each architecture's binary, never in
+      # the app. Upload them so crash reports show file and line. The source maps went up during
+      # the frontend build (@sentry/vite-plugin) and were deleted before bundling.
+      - name: Upload debug symbols to Sentry
+        if: env.SENTRY_AUTH_TOKEN != '' && env.SENTRY_ORG != '' && env.SENTRY_PROJECT != ''
+        working-directory: apps/desktop/src-tauri
+        run: |
+          # Reads SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT from the job's env, and waits
+          # for Sentry to process the files (the default in CI).
+          npx --yes @sentry/cli@4 debug-files upload --type dsym \
+            target/aarch64-apple-darwin/release target/x86_64-apple-darwin/release
+          # Tauri embeds dist/ in the binary: no map may be left there to ship.
+          if find ../dist -name '*.map' | grep -q .; then
+            echo "::error::Source maps were left in dist/ and would ship in the app"; exit 1
+          fi
 
       # tauri-action notarizes and staples Comet.app but only signs the .dmg around it, so
       # Gatekeeper rejects the disk image itself ("Unnotarized Developer ID"). Notarize and

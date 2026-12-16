@@ -6,6 +6,7 @@ import type { Account, Draft, OutboxFailed, OutboxSent, Thread, ThreadRef } from
 import { undo } from "./actions";
 import { CheatSheet } from "./CheatSheet";
 import { CommandMenu } from "./CommandMenu";
+import { CrashReportsQuestion } from "./CrashReports";
 import { type Command, RegisterCommands, type ScreenCommands } from "./commands";
 import { groupInbox, STACK_ORDER, useAccounts, useSyncProgress, useThreads } from "./data";
 import { Footer, type Hint } from "./Footer";
@@ -455,6 +456,7 @@ export function Shell() {
       <CheatSheet open={sheet} onOpenChange={setSheet} />
       {accountDialogs}
       {remind.element}
+      <CrashReportsQuestion />
       {composing && accounts && (
         <ComposerDialog
           key={composing.draftId ?? JSON.stringify(composing).length}

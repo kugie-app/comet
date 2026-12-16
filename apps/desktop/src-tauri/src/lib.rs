@@ -1,6 +1,7 @@
 mod accounts;
 mod ai;
 mod compose;
+mod crash;
 mod desktop;
 mod diag;
 mod error;
@@ -34,6 +35,11 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let state = Arc::new(AppState::new(&dir.join("comet.db"))?);
+            // Crash reports start only if the user said yes; a change applies from the next launch.
+            let consent = state.store().setting(crash::CONSENT_KEY).ok().flatten();
+            if let Some(guard) = crash::init(consent.as_deref(), &app.package_info().version.to_string()) {
+                app.manage(CrashGuard(guard));
+            }
             let handle = app.handle().clone();
             let for_badge = state.clone();
             let emit: sync::Emit = Arc::new(move |event, payload| {
@@ -129,6 +135,8 @@ pub fn run() {
             update::app_restart,
             diag::diag_ping,
             diag::diag_report,
+            crash::crash_reports_status,
+            crash::crash_test,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -145,6 +153,9 @@ pub fn run() {
             let _ = (app, event);
         });
 }
+
+/// Keeps the crash reporter alive for the life of the app.
+struct CrashGuard(#[allow(dead_code)] sentry::ClientInitGuard);
 
 /// Shows a macOS notification for each new conversation from a person.
 fn desktop_notify(app: &tauri::AppHandle, payload: &serde_json::Value) {

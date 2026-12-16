@@ -93,6 +93,8 @@ Everything is in `~/Library/Application Support/app.kugie.comet/comet.db` (SQLit
 
 Comet keeps a diagnostics log in `~/Library/Logs/app.kugie.comet/` (five files of 1 MB at most). It records errors, slow commands and moments when the app stopped responding. It never records message content or names, and it masks every email address and cuts every link down to its domain before writing. The log never leaves your Mac on its own: **Settings › About Comet › Diagnostics** shows it, so you can read it before pasting it into a bug report.
 
+**Crash reports are off unless you turn them on.** Comet asks once; you can change your answer in **Settings › About Comet**. If you say yes, Comet sends errors, crashes and moments it stopped responding to Kugie's [Sentry](https://sentry.io): the stack trace, Comet and macOS versions, your Mac model, and the same scrubbed diagnostics lines. It never sends mail, subjects, names, email addresses, links, your IP address or your Mac's name. Builds you make yourself have no crash reporting at all. [What exactly is sent](docs/crash-reports.md).
+
 ## Stack
 
 - [Tauri 2](https://tauri.app) with a Rust core: `comet-store` (SQLite + FTS5), `comet-gmail` (OAuth loopback with PKCE, Gmail REST, history sync), `comet-ai` (OpenAI-compatible client)
@@ -114,6 +116,17 @@ You need macOS, Node.js 20+, pnpm and Rust. [CONTRIBUTING.md](CONTRIBUTING.md) c
 Issues and pull requests are welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md). Every commit needs a DCO sign-off (`git commit -s`). Please report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 The easiest way to support Comet is to [give it a star](https://github.com/kugie-app/comet).
+
+## Supported by
+
+<a href="https://sentry.io">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sentry-wordmark-light.svg">
+    <img src="docs/assets/sentry-wordmark-dark.svg" alt="Sentry" height="32">
+  </picture>
+</a>
+
+Comet's crash reports run on [Sentry](https://sentry.io), which supports Comet through its open-source program. Thank you, Sentry. Crash reports are off unless you turn them on; [here's what they contain](docs/crash-reports.md).
 
 ## License
 

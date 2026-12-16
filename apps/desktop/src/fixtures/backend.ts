@@ -412,6 +412,13 @@ const handlers: Handlers = {
       return { account, id, until, subject: db.threads.find((t) => t.id === id)?.subject ?? "" };
     }),
   diag_ping: () => null,
+  crash_test: () => false,
+  // Fixture builds have no DSN; `?crash=ask` shows the question, for screenshots.
+  crash_reports_status: () => {
+    const ask = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("crash") === "ask";
+    const consent = (settings.get("diagnostics.crash_reports") as "on" | "off" | undefined) ?? null;
+    return { available: ask, consent, active: false };
+  },
   diag_report: () =>
     "Comet 0.1.1 (browser build)\nmacOS unknown (fixture)\nAccounts: 2\nAI: off\n\n--- Last log lines ---\n2026-12-16 09:00:00.000 INFO  core launch version=0.1.1",
   ai_settings: () => db.ai,

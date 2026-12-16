@@ -4,7 +4,7 @@ import { line, SLOW_CALL_MS, STUCK_CALL_MS, timed } from "./diag";
 describe("line", () => {
   it("writes an event and plain fields", () => {
     expect(line("ipc_slow", { cmd: "threads_act", ms: 3200, skipped: undefined })).toBe("ipc_slow cmd=threads_act ms=3200");
-    expect(line("js_error", { message: "x is undefined" })).toBe('js_error message="x is undefined"');
+    expect(line("js_error", { message: "x is\nundefined" })).toBe("js_error message=x is undefined");
   });
 });
 
