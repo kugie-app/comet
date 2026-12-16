@@ -32,7 +32,7 @@ Without these, the release builds exactly as before, with no crash reporting. Th
 | `SENTRY_DSN` | Variable | The Sentry project's DSN (public by design), baked into the app |
 | `SENTRY_ORG` | Variable | The Sentry organization slug |
 | `SENTRY_PROJECT` | Variable | The Sentry project slug |
-| `SENTRY_AUTH_TOKEN` | **Secret** | An org auth token with `project:releases` and `org:read`, to upload source maps and debug symbols |
+| `SENTRY_AUTH_TOKEN` | **Secret** | An organization token (Sentry › Settings › Organization Tokens; its fixed `org:ci` scope covers it), to create the release and upload source maps and debug symbols |
 
 Variables go under **Settings → Secrets and variables → Actions → Variables**, the token under **Secrets**. Before the first release with them, set up the Sentry project as [docs/crash-reports.md](docs/crash-reports.md) describes. It turns off IP storage and turns on server-side scrubbing.
 
