@@ -153,6 +153,44 @@ async fn actions_apply_locally_and_reach_gmail() {
         .await;
     sync.apply(ME, &["t1".into()], Action::Archive.op()).await.unwrap();
     assert_eq!(sync.state.store().threads(View::Inbox, None).unwrap().len(), 1);
+    // The queue reaches Gmail in the background; waiting on a replay waits for that one too.
+    sync.replay_pending(ME).await;
+    assert!(sync.state.store().pending_ops(ME).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_action_returns_before_gmail_answers() {
+    let (server, sync, _) = setup().await;
+    mount_full_sync(&server).await;
+    sync.full_sync(ME).await.unwrap();
+    Mock::given(method("POST"))
+        .and(path_regex("^/gmail/threads/t1/modify$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "t1"})).set_delay(std::time::Duration::from_secs(2)))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let started = std::time::Instant::now();
+    sync.apply(ME, &["t1".into()], Action::Archive.op()).await.unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_millis(500), "apply waited on Gmail: {:?}", started.elapsed());
+    assert_eq!(sync.state.store().threads(View::Inbox, None).unwrap().len(), 1);
+    sync.replay_pending(ME).await;
+    assert!(sync.state.store().pending_ops(ME).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn overlapping_replays_send_each_action_once() {
+    let (server, sync, _) = setup().await;
+    mount_full_sync(&server).await;
+    sync.full_sync(ME).await.unwrap();
+    Mock::given(method("POST"))
+        .and(path_regex("^/gmail/threads/t1/modify$"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id": "t1"})).set_delay(std::time::Duration::from_millis(300)))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Archiving, opening a thread (mark read) and the background sync can all replay at once.
+    sync.apply(ME, &["t1".into()], Action::Archive.op()).await.unwrap();
+    tokio::join!(sync.replay_pending(ME), sync.replay_pending(ME), sync.replay_pending(ME));
     assert!(sync.state.store().pending_ops(ME).unwrap().is_empty());
 }
 

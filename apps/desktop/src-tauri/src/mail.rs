@@ -9,7 +9,7 @@ use crate::error::{CmdError, CmdResult};
 use crate::state::AppState;
 use crate::sync::{Syncer, ThreadOp};
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn threads_list(state: State<'_, Arc<AppState>>, view: View, account: Option<String>) -> CmdResult<Vec<Thread>> {
     Ok(state.store().threads(view, account.as_deref())?)
 }
@@ -21,7 +21,7 @@ pub struct ThreadDetail {
     pub messages: Vec<Message>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn thread_get(state: State<'_, Arc<AppState>>, account: String, id: String) -> CmdResult<ThreadDetail> {
     let store = state.store();
     let thread = store.thread(&account, &id)?.ok_or_else(|| CmdError::invalid("This conversation is gone"))?;
@@ -101,13 +101,13 @@ pub struct CacheStats {
     pub messages: i64,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cache_stats(state: State<'_, Arc<AppState>>) -> CmdResult<CacheStats> {
     Ok(CacheStats { messages: state.store().message_count()? })
 }
 
 /// Moves every message from a sender to a stack, back to conversations, or mutes them.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sender_move(app: tauri::AppHandle, state: State<'_, Arc<AppState>>, email: String, kind: String) -> CmdResult<usize> {
     use tauri::Emitter;
     if !crate::sort::KINDS.contains(&kind.as_str()) && kind != crate::sort::MUTED {

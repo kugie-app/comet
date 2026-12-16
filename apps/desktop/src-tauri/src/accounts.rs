@@ -28,13 +28,13 @@ pub fn elide(client_id: &str) -> String {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn oauth_client_status(state: State<'_, Arc<AppState>>) -> ClientStatus {
     let c = state.auth.client();
     ClientStatus { configured: c.is_some(), client_id_hint: c.map(|c| elide(&c.client_id)) }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn oauth_client_set(state: State<'_, Arc<AppState>>, client_id: String, client_secret: String) -> CmdResult<ClientStatus> {
     let client = OAuthClient { client_id: client_id.trim().into(), client_secret: client_secret.trim().into() };
     client.validate().map_err(CmdError::invalid)?;
@@ -42,7 +42,7 @@ pub fn oauth_client_set(state: State<'_, Arc<AppState>>, client_id: String, clie
     Ok(ClientStatus { configured: true, client_id_hint: Some(elide(&client.client_id)) })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_list(state: State<'_, Arc<AppState>>) -> CmdResult<Vec<Account>> {
     Ok(state.store().accounts()?)
 }
@@ -121,7 +121,7 @@ pub async fn account_connect(
     Ok(account)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_connect_cancel(connecting: State<'_, Arc<Connecting>>) {
     connecting.0.notify_waiters();
 }
@@ -171,7 +171,7 @@ pub async fn disconnect(state: &AppState, id: &str, revoke: bool) -> CmdResult<D
     Ok(Disconnected { bytes, revoked: revoke && revoked })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_disconnect_preview(state: State<'_, Arc<AppState>>, id: String) -> CmdResult<DisconnectPreview> {
     disconnect_preview(&state, &id)
 }
@@ -189,7 +189,7 @@ pub async fn account_disconnect(
     Ok(done)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_rename(app: AppHandle, state: State<'_, Arc<AppState>>, id: String, name: String) -> CmdResult<()> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 24 {
@@ -200,7 +200,7 @@ pub fn account_rename(app: AppHandle, state: State<'_, Arc<AppState>>, id: Strin
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_set_color(app: AppHandle, state: State<'_, Arc<AppState>>, id: String, color: i64) -> CmdResult<()> {
     if !(1..=3).contains(&color) {
         return Err(CmdError::invalid("Pick one of the three account colours"));
@@ -210,20 +210,20 @@ pub fn account_set_color(app: AppHandle, state: State<'_, Arc<AppState>>, id: St
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_make_default(app: AppHandle, state: State<'_, Arc<AppState>>, id: String) -> CmdResult<()> {
     state.store().make_default_account(&id)?;
     let _ = app.emit("accounts-changed", ());
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_stats(state: State<'_, Arc<AppState>>, id: String) -> CmdResult<comet_store::AccountStats> {
     Ok(state.store().account_stats(&id)?)
 }
 
 /// Syncs again from Gmail from scratch, keeping the cache until fresh mail replaces it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn account_resync(app: AppHandle, state: State<'_, Arc<AppState>>, sync: State<'_, Arc<Syncer>>, id: String) -> CmdResult<()> {
     state.store().reset_history(&id)?;
     let _ = app.emit("accounts-changed", ());

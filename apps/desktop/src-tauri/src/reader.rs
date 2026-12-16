@@ -120,13 +120,13 @@ pub async fn attachment_open(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn images_allow_sender(state: State<'_, Arc<AppState>>, email: String) -> CmdResult<()> {
     state.store().allow_images(&email)?;
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn images_allowed(state: State<'_, Arc<AppState>>, email: String) -> CmdResult<bool> {
     Ok(state.store().images_allowed(&email)?)
 }

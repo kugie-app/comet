@@ -113,3 +113,42 @@ export function parseAddress(input: string): Addr | null {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
   return { name: angle ? angle[1]!.trim().replace(/^"|"$/g, "") : "", email };
 }
+
+/** A new message from a `mailto:` link (RFC 6068): recipients, then optional cc, bcc, subject and body. */
+export function mailtoDraft(url: string, account: string): Draft {
+  const d = emptyDraft(account);
+  const rest = url.trim().replace(/^mailto:/i, "");
+  const q = rest.indexOf("?");
+  const decode = (s: string) => {
+    try {
+      return decodeURIComponent(s.replace(/\+/g, "%20"));
+    } catch {
+      return s;
+    }
+  };
+  const addrs = (s: string) =>
+    decode(s)
+      .split(",")
+      .map(parseAddress)
+      .filter((a): a is Addr => a !== null);
+  d.to = addrs(q < 0 ? rest : rest.slice(0, q));
+  if (q >= 0) {
+    for (const pair of rest.slice(q + 1).split("&")) {
+      const eq = pair.indexOf("=");
+      const key = (eq < 0 ? pair : pair.slice(0, eq)).toLowerCase();
+      const value = eq < 0 ? "" : pair.slice(eq + 1);
+      if (key === "to") d.to = uniq([...d.to, ...addrs(value)], []);
+      else if (key === "cc") d.cc = addrs(value);
+      else if (key === "bcc") d.bcc = addrs(value);
+      else if (key === "subject") d.subject = decode(value);
+      else if (key === "body") {
+        d.text = decode(value);
+        d.html = d.text
+          .split(/\r?\n/)
+          .map((line) => `<p>${escape(line)}</p>`)
+          .join("");
+      }
+    }
+  }
+  return d;
+}

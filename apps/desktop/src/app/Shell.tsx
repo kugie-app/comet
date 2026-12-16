@@ -15,7 +15,8 @@ import { useRemind } from "./Remind";
 import { SearchView } from "./SearchView";
 import { StackScreen } from "./StackScreen";
 import { ComposerDialog } from "./compose/Composer";
-import { emptyDraft } from "./compose/draft";
+import { emptyDraft, mailtoDraft } from "./compose/draft";
+import { setMailtoHandler } from "../lib/open";
 import { ThreadScreen } from "./ThreadScreen";
 import { TitleBar } from "./TitleBar";
 import { AccountAvatar } from "./accounts/common";
@@ -191,10 +192,18 @@ export function Shell() {
     setTab("starred");
     setRoute({ name: "inbox" });
   };
+  const composeAccount = pinnedId ?? following ?? accounts?.[0]?.id;
   const newMessage = () => {
-    const account = pinnedId ?? following ?? accounts?.[0]?.id;
-    if (account) compose(emptyDraft(account));
+    if (composeAccount) compose(emptyDraft(composeAccount));
   };
+  // A mailto: link anywhere in Comet opens the composer, from the account in view.
+  useEffect(
+    () =>
+      setMailtoHandler((url) => {
+        if (composeAccount) compose(mailtoDraft(url, composeAccount));
+      }),
+    [composeAccount, compose],
+  );
 
   const globalKeys: Record<string, () => void> = {
     z: () => void undo(),
