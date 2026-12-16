@@ -45,5 +45,6 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Anything else
-      description: Error messages, or how many accounts you have connected. Please remove email addresses, message content and keys before posting.
+      label: Diagnostics
+      description: In Comet, open Settings › About Comet › Diagnostics › View, and paste it here. Comet leaves out addresses, links and message content, but read it before posting.
+      render: text

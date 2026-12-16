@@ -330,7 +330,7 @@ pub async fn after_sync(sync: &Syncer) {
     match sort_pending(&sync.state, 200).await {
         Ok(r) if r.sorted > 0 => (sync.emit)("mail-changed", serde_json::Value::Null),
         Ok(_) => {}
-        Err(e) => eprintln!("comet: AI sorting skipped: {}", e.message),
+        Err(e) => log::warn!("ai_sort_skipped kind={}", e.kind),
     }
 }
 

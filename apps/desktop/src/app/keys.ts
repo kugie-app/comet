@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { diag } from "../lib/diag";
 
 export type KeyMap = Record<string, (e: KeyboardEvent) => void>;
 
@@ -51,6 +52,22 @@ if (typeof window !== "undefined") {
   );
 }
 
+/** When a shortcut was last reported as blocked, per reason: once every 10 seconds is plenty. */
+const reported = new Map<string, number>();
+
+/**
+ * A shortcut was swallowed. That's right while the user types or a dialog is up, so only an
+ * element nobody can see is reported: focus stuck in a hidden input, or a dialog left open
+ * off screen. Either makes Comet look frozen.
+ */
+function noteBlocked(reason: "hidden_input" | "hidden_dialog", key: string, el: Element) {
+  if (el.isConnected && el.getClientRects().length > 0) return;
+  const now = Date.now();
+  if (now - (reported.get(reason) ?? 0) < 10_000) return;
+  reported.set(reason, now);
+  diag.warn("shortcut_blocked", { reason, key, tag: el.tagName.toLowerCase(), role: el.getAttribute("role") ?? undefined });
+}
+
 /**
  * Window-level shortcuts. Plain keys are ignored while typing; chords with ⌘ or ⌃ still fire.
  * The latest map is always used, so handlers can close over fresh state.
@@ -64,10 +81,17 @@ export function useKeys(map: KeyMap, enabled = true) {
       if (e.defaultPrevented || e.isComposing) return;
       const name = keyName(e);
       const chord = e.metaKey || e.ctrlKey;
-      if (!chord && typing(e.target)) return;
-      // Radix dialogs and menus own the keyboard while open.
-      if (!chord && document.querySelector("[role=dialog][data-state=open], [role=menu][data-state=open]")) return;
       const seq = sequences.get(e);
+      if (!chord && typing(e.target)) {
+        if (ref.current[seq ?? name]) noteBlocked("hidden_input", name, e.target as Element);
+        return;
+      }
+      // Radix dialogs and menus own the keyboard while open.
+      const open = chord ? null : document.querySelector("[role=dialog][data-state=open], [role=menu][data-state=open]");
+      if (open) {
+        if (ref.current[seq ?? name]) noteBlocked("hidden_dialog", name, open);
+        return;
+      }
       if (seq === "prefix") return;
       const handler = ref.current[seq ?? name];
       if (handler) {

@@ -112,7 +112,7 @@ impl Syncer {
         let mut batch: Vec<(String, String)> = vec![];
         let mut first_error = None;
         while let Some(res) = tasks.join_next().await {
-            let (id, parsed) = res.map_err(|e| Error::Other(e.to_string()))?;
+            let (_, parsed) = res.map_err(|e| Error::Other(e.to_string()))?;
             done += 1;
             match parsed {
                 Ok(m) => {
@@ -125,7 +125,7 @@ impl Syncer {
                 Err(e) if e.is_transient() || matches!(e, Error::Revoked | Error::NotConnected) => {
                     first_error.get_or_insert(e);
                 }
-                Err(e) => eprintln!("comet: skipping message {id}: {e}"),
+                Err(e) => log::warn!("message_skipped error={e}"),
             }
             if done % BATCH_EMIT == 0 || done == total {
                 (self.emit)(
@@ -268,7 +268,14 @@ impl Syncer {
 
     /// Syncs one account, recording the error on the account instead of failing loudly.
     pub async fn sync_account(&self, account: &str) {
-        if let Err(e) = self.incremental_sync(account).await {
+        let started = std::time::Instant::now();
+        let result = self.incremental_sync(account).await;
+        let ms = started.elapsed().as_millis();
+        if ms > 30_000 {
+            log::warn!("sync_slow ms={ms} ok={}", result.is_ok());
+        }
+        if let Err(e) = result {
+            log::warn!("sync_failed transient={} error={e}", e.is_transient());
             let state = if e.is_transient() { "ready" } else { "error" };
             let _ = self.state.store().set_sync_state(account, state, Some(&e.to_string()));
             (self.emit)("accounts-changed", Value::Null);
@@ -348,7 +355,7 @@ impl Syncer {
                 Err(e) => {
                     // Permanent failures are retried a few times, then dropped; the next sync
                     // brings the cache back in line with Gmail.
-                    eprintln!("comet: action on thread {} failed: {e}", p.thread_id);
+                    log::warn!("pending_op_failed attempts={} error={e}", p.attempts);
                     let store = self.state.store();
                     if p.attempts >= 3 {
                         let _ = store.finish_pending_op(p.id);

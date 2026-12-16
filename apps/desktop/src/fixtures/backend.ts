@@ -401,6 +401,9 @@ const handlers: Handlers = {
       const [account, id] = k.split("/") as [string, string];
       return { account, id, until, subject: db.threads.find((t) => t.id === id)?.subject ?? "" };
     }),
+  diag_ping: () => null,
+  diag_report: () =>
+    "Comet 0.1.1 (browser build)\nmacOS unknown (fixture)\nAccounts: 2\nAI: off\n\n--- Last log lines ---\n2026-12-16 09:00:00.000 INFO  core launch version=0.1.1",
   ai_settings: () => db.ai,
   ai_update: ({ patch }) => {
     if (patch.enabled && !db.ai.keyHint) throw { kind: "invalid", message: "Add an API key first." };

@@ -90,6 +90,8 @@ Every call is logged locally to power **Settings › AI usage**.
 
 Everything is in `~/Library/Application Support/app.kugie.comet/comet.db` (SQLite) and one Keychain item (service `app.kugie.comet`, account `vault`) that holds the OAuth client, refresh tokens and AI key together. Comet reads it once per launch, so macOS asks for your Keychain password at most once, and only after an update. Disconnecting an account revokes its token at Google, deletes its Keychain entry and clears its cached mail.
 
+Comet keeps a diagnostics log in `~/Library/Logs/app.kugie.comet/` (five files of 1 MB at most). It records errors, slow commands and moments when the app stopped responding. It never records message content or names, and it masks every email address and cuts every link down to its domain before writing. The log never leaves your Mac on its own: **Settings › About Comet › Diagnostics** shows it, so you can read it before pasting it into a bug report.
+
 ## Stack
 
 - [Tauri 2](https://tauri.app) with a Rust core: `comet-store` (SQLite + FTS5), `comet-gmail` (OAuth loopback with PKCE, Gmail REST, history sync), `comet-ai` (OpenAI-compatible client)
