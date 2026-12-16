@@ -321,6 +321,16 @@ const handlers: Handlers = {
   },
   sync_now: () => null,
   app_restart: () => null,
+  addresses_list: () => {
+    const counts = new Map<string, { email: string; name: string; threads: number }>();
+    for (const t of db.threads) {
+      if (!t.via) continue;
+      const c = counts.get(t.via.email) ?? { email: t.via.email, name: t.via.name, threads: 0 };
+      c.threads += 1;
+      counts.set(t.via.email, c);
+    }
+    return [...counts.values()].sort((a, b) => b.threads - a.threads);
+  },
   cache_stats: () => ({ messages: db.accounts.length === 0 ? 0 : 12_408 }),
   message_inline_images: () => ({}),
   attachment_open: async ({ mode }) => {

@@ -108,6 +108,10 @@ pub struct Message {
     pub message_id_header: Option<String>,
     pub references_header: Option<String>,
     pub attachments: Vec<AttachmentMeta>,
+    /// The address the mail came in on, when it isn't the account's own: a Google Group, an
+    /// alias or a plus-address. `from` is then the real sender behind "X via Group".
+    #[serde(default)]
+    pub via: Option<Addr>,
 }
 
 impl Message {
@@ -150,6 +154,8 @@ pub struct Thread {
     pub kind_source: String,
     /// The newest message carrying a List-Unsubscribe header, if any.
     pub unsubscribe_id: Option<String>,
+    /// The address the newest message that has one came in on (see `Message::via`).
+    pub via: Option<Addr>,
 }
 
 /// Which threads a list query returns.
@@ -228,6 +234,7 @@ fn migrations() -> Migrations<'static> {
         M::up("ALTER TABLE threads ADD COLUMN unsubscribe_id TEXT;"),
         M::up("ALTER TABLE outbox ADD COLUMN draft_json TEXT;"),
         M::up(include_str!("migration_6.sql")),
+        M::up(include_str!("migration_7.sql")),
     ])
 }
 
@@ -236,7 +243,8 @@ pub struct Store {
 }
 
 const THREAD_COLS: &str = "account_id, id, subject, snippet, last_date, message_count, participants_json, \
-    last_from_email, last_from_name, unread, starred, in_inbox, category, kind, kind_source, unsubscribe_id";
+    last_from_email, last_from_name, unread, starred, in_inbox, category, kind, kind_source, unsubscribe_id, \
+    via_name, via_email";
 
 fn thread_from_row(r: &rusqlite::Row) -> rusqlite::Result<Thread> {
     let participants: String = r.get(6)?;
@@ -257,12 +265,17 @@ fn thread_from_row(r: &rusqlite::Row) -> rusqlite::Result<Thread> {
         kind: r.get(13)?,
         kind_source: r.get(14)?,
         unsubscribe_id: r.get(15)?,
+        via: via_from(r.get(16)?, r.get(17)?),
     })
 }
 
 const MESSAGE_COLS: &str = "account_id, id, thread_id, internal_date, from_name, from_email, to_json, cc_json, \
     reply_to, subject, snippet, body_text, body_html, labels_json, list_unsubscribe, list_unsubscribe_post, \
-    precedence, message_id_header, references_header, attachments_json";
+    precedence, message_id_header, references_header, attachments_json, via_name, via_email";
+
+fn via_from(name: Option<String>, email: Option<String>) -> Option<Addr> {
+    email.map(|email| Addr { name: name.unwrap_or_default(), email })
+}
 
 fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<Message> {
     let to: String = r.get(6)?;
@@ -289,6 +302,7 @@ fn message_from_row(r: &rusqlite::Row) -> rusqlite::Result<Message> {
         message_id_header: r.get(17)?,
         references_header: r.get(18)?,
         attachments: serde_json::from_str(&attachments).unwrap_or_default(),
+        via: via_from(r.get(20)?, r.get(21)?),
     })
 }
 
@@ -481,7 +495,7 @@ impl Store {
             &format!(
                 "INSERT OR REPLACE INTO messages ({MESSAGE_COLS}, unread, starred, in_inbox, in_trash, is_sent, is_draft, category)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
-                         ?21, ?22, ?23, ?24, ?25, ?26, ?27)"
+                         ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)"
             ),
             params![
                 m.account_id,
@@ -504,6 +518,8 @@ impl Store {
                 m.message_id_header,
                 m.references_header,
                 serde_json::to_string(&m.attachments)?,
+                m.via.as_ref().map(|v| v.name.as_str()),
+                m.via.as_ref().map(|v| v.email.to_lowercase()),
                 m.has("UNREAD"),
                 m.has("STARRED"),
                 m.has("INBOX"),
@@ -664,17 +680,19 @@ impl Store {
         // Category comes from the newest message that has one.
         let category = msgs.iter().rev().find_map(|m| m.category());
         let unsubscribe_id = msgs.iter().rev().find(|m| m.list_unsubscribe.is_some()).map(|m| m.id.clone());
+        let via = msgs.iter().rev().find_map(|m| m.via.as_ref());
         // Keep the classification already stored; the sorter updates it separately.
         conn.execute(
             "INSERT INTO threads (account_id, id, subject, snippet, last_date, message_count, participants_json,
-               last_from_email, last_from_name, unread, starred, in_inbox, in_trash, category, unsubscribe_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+               last_from_email, last_from_name, unread, starred, in_inbox, in_trash, category, unsubscribe_id,
+               via_name, via_email)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              ON CONFLICT(account_id, id) DO UPDATE SET subject = excluded.subject, snippet = excluded.snippet,
                last_date = excluded.last_date, message_count = excluded.message_count,
                participants_json = excluded.participants_json, last_from_email = excluded.last_from_email,
                last_from_name = excluded.last_from_name, unread = excluded.unread, starred = excluded.starred,
                in_inbox = excluded.in_inbox, in_trash = excluded.in_trash, category = excluded.category,
-               unsubscribe_id = excluded.unsubscribe_id",
+               unsubscribe_id = excluded.unsubscribe_id, via_name = excluded.via_name, via_email = excluded.via_email",
             params![
                 account_id,
                 thread_id,
@@ -691,6 +709,8 @@ impl Store {
                 in_trash,
                 category,
                 unsubscribe_id,
+                via.map(|v| v.name.as_str()),
+                via.map(|v| v.email.to_lowercase()),
             ],
         )?;
         Ok(())
@@ -775,6 +795,28 @@ impl Store {
         let mut stmt =
             self.conn.prepare("SELECT DISTINCT account_id, thread_id FROM messages WHERE from_email = ?1")?;
         let rows = stmt.query_map([email.to_lowercase()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every address mail came in on (see `Message::via`), with how many cached threads use it,
+    /// most used first.
+    pub fn inbox_addresses(&self) -> Result<Vec<(Addr, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT via_email, max(via_name), count(*) FROM threads WHERE via_email IS NOT NULL
+             GROUP BY via_email ORDER BY count(*) DESC, via_email",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((Addr { email: r.get(0)?, name: r.get::<_, Option<String>>(1)?.unwrap_or_default() }, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Messages in threads the user still sees (inbox or starred), to read again once when Comet
+    /// learns to keep something new from their headers.
+    pub fn visible_message_ids(&self, account_id: &str) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT m.id FROM messages m JOIN threads t ON t.account_id = m.account_id AND t.id = m.thread_id
+             WHERE m.account_id = ?1 AND (t.in_inbox = 1 OR t.starred = 1) AND m.is_draft = 0",
+        )?;
+        let rows = stmt.query_map([account_id], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

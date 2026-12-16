@@ -245,3 +245,27 @@ fn ai_corrections_and_summaries_are_kept_per_thread() {
     assert!(s.ai_summary("you@kugie.app", "t1").unwrap().is_none());
     assert_eq!(s.ai_corrections_between(0, i64::MAX).unwrap(), 0);
 }
+
+#[test]
+fn threads_carry_the_address_mail_came_in_on() {
+    let s = store();
+    let company = Addr { name: "Company".into(), email: "Company@kugie.app".into() };
+    let mut m1 = msg("m1", "t1", "hello@openrouter.example", &["INBOX"], 1000);
+    m1.via = Some(company.clone());
+    s.upsert_message(&m1).unwrap();
+    s.upsert_message(&msg("m2", "t2", "ayu@lumen.id", &["INBOX"], 2000)).unwrap();
+    let mut m3 = msg("m3", "t3", "billing@vercel.example", &[], 3000);
+    m3.via = Some(company);
+    s.upsert_message(&m3).unwrap();
+
+    let t1 = s.thread("you@kugie.app", "t1").unwrap().unwrap();
+    assert_eq!(t1.via, Some(Addr { name: "Company".into(), email: "company@kugie.app".into() }));
+    assert_eq!(t1.last_from_email, "hello@openrouter.example", "the real sender, not the group");
+    assert_eq!(s.thread("you@kugie.app", "t2").unwrap().unwrap().via, None);
+    assert_eq!(s.message("you@kugie.app", "m1").unwrap().unwrap().via.unwrap().email, "company@kugie.app");
+    assert_eq!(s.inbox_addresses().unwrap(), vec![(Addr { name: "Company".into(), email: "company@kugie.app".into() }, 2)]);
+    // Only mail still in view is read again after an update.
+    let mut ids = s.visible_message_ids("you@kugie.app").unwrap();
+    ids.sort();
+    assert_eq!(ids, vec!["m1", "m2"]);
+}

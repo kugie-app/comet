@@ -63,9 +63,24 @@ export type ConversationRowProps = {
   unread?: boolean;
   selected?: boolean;
   starred?: boolean;
+  /** A chip before the subject: the address the mail came in on ("Company"). */
+  tag?: { label: string; color?: string };
   onSelect?: () => void;
   onOpen?: () => void;
 } & Omit<React.ComponentProps<"div">, "onSelect">;
+
+/** The address a mail came in on, as a small chip: "Company". */
+export function AddressTag({ label, color }: { label: string; color?: string }) {
+  return (
+    <span
+      title={`Sent to ${label}`}
+      className="mr-1.5 inline-flex h-[18px] items-center gap-1 rounded-key bg-white/[0.06] px-1.5 align-[1px] text-key leading-3 font-medium text-ink-soft"
+    >
+      {color && <span aria-hidden className="size-1.5 rounded-full" style={{ background: color }} />}
+      {label}
+    </span>
+  );
+}
 
 // Paper 10: Component/ConversationRow · unread | read | selected
 export function ConversationRow({
@@ -77,6 +92,7 @@ export function ConversationRow({
   unread,
   selected,
   starred,
+  tag,
   onSelect,
   onOpen,
   className,
@@ -106,6 +122,7 @@ export function ConversationRow({
       </span>
       <span className={cn("min-w-0 flex-1 truncate", unread || selected ? "text-ink" : "text-ink-2")}>
         {starred && <Icon name="star" size={11} aria-label="Starred" className="mr-1.5 -mt-0.5 inline text-star" />}
+        {tag && <AddressTag {...tag} />}
         {subject}
         {snippet && <span className="ml-2 text-ink-faint">{snippet}</span>}
       </span>

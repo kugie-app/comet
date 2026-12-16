@@ -95,6 +95,7 @@ pub fn run() {
             mail::threads_act,
             mail::sync_now,
             mail::cache_stats,
+            mail::addresses_list,
             mail::sender_move,
             mail::sender_unsubscribe,
             reader::message_inline_images,

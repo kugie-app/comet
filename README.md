@@ -44,6 +44,7 @@ We wrote more about this in [Why we built Comet](https://kugie.app/blog/why-we-b
 
 - **Conversations first.** Mail from real people sits at the top, across all your Gmail accounts in one inbox.
 - **Stacks.** Newsletters, notifications, receipts, social and updates are grouped by rules first (Gmail's categories, list headers, robot senders, people you've written to). With AI on, the unsure ones are sorted by a model. Moving a sender always wins.
+- **Groups and aliases, without prefixes.** Mail that came through a Google Group, an alias or a plus-address shows the real sender and a chip for the address ("Team"), and loses the group's `[team]` subject tag. ⇧A shows one address at a time; Settings › Accounts renames, colours or hides each.
 - **Clear a stack in one action.** Open a stack to read it by sender, or archive all of it with ⇧E.
 - **Comfortable reading.** Threaded conversations, HTML in a sandbox, remote images blocked until you load them, attachments both ways.
 - **Write fast.** Rich text basics, Gmail drafts, 10-second undo send, send later, and Write with AI (⌘J).

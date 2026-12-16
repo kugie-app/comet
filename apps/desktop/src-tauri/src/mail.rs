@@ -101,6 +101,25 @@ pub struct CacheStats {
     pub messages: i64,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxAddress {
+    pub email: String,
+    pub name: String,
+    pub threads: i64,
+}
+
+/// Every address mail came in on (Google Groups, aliases, plus-addresses), most used first.
+#[tauri::command(async)]
+pub fn addresses_list(state: State<'_, Arc<AppState>>) -> CmdResult<Vec<InboxAddress>> {
+    Ok(state
+        .store()
+        .inbox_addresses()?
+        .into_iter()
+        .map(|(a, threads)| InboxAddress { email: a.email, name: a.name, threads })
+        .collect())
+}
+
 #[tauri::command(async)]
 pub fn cache_stats(state: State<'_, Arc<AppState>>) -> CmdResult<CacheStats> {
     Ok(CacheStats { messages: state.store().message_count()? })
