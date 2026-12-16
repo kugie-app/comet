@@ -21,16 +21,35 @@ const MAIN_THREAD_DEADLINE: Duration = Duration::from_secs(2);
 
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+").unwrap());
 static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)\b(https?|wss?)://([^\s/?#"'<>]+)[^\s"'<>]*"#).unwrap());
+static HOME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(/Users|/home)/[^/\s:]+").unwrap());
+static IPV4: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:\d{1,3}\.){3}\d{1,3}\b").unwrap());
+static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"\n]*"|`[^`\n]*`|'[^'\n]{25,}'"#).unwrap());
+static PHONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\+\d[\d\s\-]{7,}\d").unwrap());
+static DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d{6,}\b").unwrap());
 
-/// Masks what could identify a person or a message: email addresses become `<email>`, and a
-/// URL keeps only its scheme and host (paths and queries carry ids and tracking tokens).
+/// Masks what could identify a person or carry their data. The same rule runs on the log file
+/// and on crash reports (and in `src/lib/scrub.ts` for the UI):
+/// - email addresses become `<email>`;
+/// - a URL keeps only its scheme and host (paths and queries carry ids and tracking tokens);
+/// - a home folder becomes `/Users/<user>`;
+/// - IP addresses become `<ip>`, phone numbers `<phone>`, runs of 6+ digits `<number>`;
+/// - quoted text becomes `"…"`: error messages quote the data they choked on (a JSON snippet,
+///   a header value), and that data can be mail. Short single-quoted names (`'id'`) stay.
 pub fn scrub(line: &str) -> String {
-    let no_urls = URL.replace_all(line, |c: &regex::Captures| {
+    let s = URL.replace_all(line, |c: &regex::Captures| {
         let host = c[2].rsplit('@').next().unwrap_or("");
         let rest = &c[0][c[1].len() + 3 + c[2].len()..];
         format!("{}://{}{}", &c[1], host, if rest.is_empty() { "" } else { "/…" })
     });
-    EMAIL.replace_all(&no_urls, "<email>").into_owned()
+    let s = EMAIL.replace_all(&s, "<email>");
+    let s = HOME.replace_all(&s, "$1/<user>");
+    let s = IPV4.replace_all(&s, "<ip>");
+    let s = QUOTED.replace_all(&s, |c: &regex::Captures| {
+        let q = &c[0][..1];
+        format!("{q}…{q}")
+    });
+    let s = PHONE.replace_all(&s, "<phone>");
+    DIGITS.replace_all(&s, "<number>").into_owned()
 }
 
 /// The log plugin: one rotating file (5 × 1 MB), every line scrubbed. Comet's own crates log
@@ -80,6 +99,8 @@ pub fn install_panic_hook() {
             .unwrap_or_default();
         log::error!("panic at={at} message={what}");
         log::logger().flush();
+        // Sentry's own hook has recorded the panic already (it runs first); send it before the abort.
+        crate::crash::flush();
         default(info);
     }));
 }
@@ -105,7 +126,9 @@ pub fn watch_main_thread<R: Runtime>(app: AppHandle<R>) {
                 }
                 // Frozen: wait for it to come back so the line says for how long.
                 let back = rx.recv().is_ok();
-                log::warn!("main_thread_hang ms={} recovered={back}", asked.elapsed().as_millis());
+                let ms = asked.elapsed().as_millis();
+                log::warn!("main_thread_hang ms={ms} recovered={back}");
+                crate::crash::hang("main_thread_hang", ms, None);
             }
         })
         .expect("watchdog thread");
@@ -165,6 +188,19 @@ mod tests {
         assert_eq!(scrub("open http://user:pw@example.com/x"), "open http://example.com/…");
         assert_eq!(scrub("open https://example.com"), "open https://example.com");
         assert_eq!(scrub("mailto:rani@x.co"), "mailto:<email>");
+    }
+
+    #[test]
+    fn scrub_masks_quoted_data_paths_ips_and_numbers() {
+        assert_eq!(scrub(r#"parse failed: Unexpected token, "Hello Ayu, lunch?" is not valid"#), r#"parse failed: Unexpected token, "…" is not valid"#);
+        assert_eq!(scrub("Err(Other(\"Subject: Payroll Q4\"))"), "Err(Other(\"…\"))");
+        assert_eq!(scrub("reading 'id'"), "reading 'id'");
+        assert_eq!(scrub("'a long single-quoted subject line here'"), "'…'");
+        assert_eq!(scrub("at /Users/seta/Applications/Comet.app/x"), "at /Users/<user>/Applications/Comet.app/x");
+        assert_eq!(scrub("peer 192.168.1.20 refused"), "peer <ip> refused");
+        assert_eq!(scrub("call +62 812-3456-7890 now"), "call <phone> now");
+        assert_eq!(scrub("card 4111111111111111"), "card <number>");
+        assert_eq!(scrub("Comet 0.1.2 on macOS 15.2.1"), "Comet 0.1.2 on macOS 15.2.1");
     }
 
     #[test]

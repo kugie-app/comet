@@ -23,6 +23,21 @@ The updater key signs update archives. The app only installs an update whose sig
 
 The workflow stops early and names any secret that's missing.
 
+### Optional: crash reports (Sentry)
+
+Without these, the release builds exactly as before, with no crash reporting. That is also what forks get. With them, the app can send crash reports **to users who said yes**, and every report shows file and line.
+
+| Name | Kind | What it is |
+|---|---|---|
+| `SENTRY_DSN` | Variable | The Sentry project's DSN (public by design), baked into the app |
+| `SENTRY_ORG` | Variable | The Sentry organization slug |
+| `SENTRY_PROJECT` | Variable | The Sentry project slug |
+| `SENTRY_AUTH_TOKEN` | **Secret** | An org auth token with `project:releases` and `org:read`, to upload source maps and debug symbols |
+
+Variables go under **Settings → Secrets and variables → Actions → Variables**, the token under **Secrets**. Before the first release with them, set up the Sentry project as [docs/crash-reports.md](docs/crash-reports.md) describes. It turns off IP storage and turns on server-side scrubbing.
+
+During a release, the frontend build uploads source maps for `comet@<version>` and deletes them before bundling, and a later step uploads the Rust `.dSYM`s. Neither ships in the app.
+
 ## Cutting a release
 
 1. Bump `version` in `apps/desktop/src-tauri/tauri.conf.json`, plus `apps/desktop/package.json` and `apps/desktop/src-tauri/Cargo.toml` to match, and merge that to `main`.

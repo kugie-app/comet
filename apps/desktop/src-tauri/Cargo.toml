@@ -42,6 +42,7 @@ tauri-plugin-updater = "2"
 tauri-plugin-log = "2"
 log = "0.4"
 regex = "1"
+sentry = { version = "0.49.6", default-features = false, features = ["backtrace", "contexts", "panic", "reqwest", "rustls", "debug-images"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
@@ -50,7 +51,12 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+# Line tables go to a separate .dSYM (the binary stays stripped). The release workflow uploads it
+# to Sentry so crash reports show file and line; it is never shipped in the app.
+debug = "line-tables-only"
+split-debuginfo = "packed"
 
 [dev-dependencies]
+sentry = { version = "0.49.6", default-features = false, features = ["test"] }
 url = "2.5.9"
 wiremock = "0.6.5"

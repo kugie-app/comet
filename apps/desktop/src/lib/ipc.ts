@@ -81,7 +81,11 @@ type Commands = {
   reminders_list: { args: Record<string, never>; result: { account: string; id: string; until: number; subject: string }[] };
   diag_ping: { args: Record<string, never>; result: null };
   diag_report: { args: Record<string, never>; result: string };
+  crash_reports_status: { args: Record<string, never>; result: CrashReports };
 };
+
+/** Whether this build can send crash reports, what the user answered, and whether it runs now. */
+export type CrashReports = { available: boolean; consent: "on" | "off" | null; active: boolean };
 
 export type CommandName = keyof Commands;
 export type Args<C extends CommandName> = Commands[C]["args"];

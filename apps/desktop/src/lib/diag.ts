@@ -9,20 +9,32 @@
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export type Fields = Record<string, string | number | boolean | null | undefined>;
-type Level = "debug" | "info" | "warn" | "error";
+export type Level = "debug" | "info" | "warn" | "error";
 
-/** "ipc_slow cmd=threads_act ms=3200" */
+/**
+ * "ipc_slow cmd=threads_act ms=3200". Values are not quoted: the scrubber masks quoted text,
+ * which would hide a plain message like "x is undefined". Newlines are flattened.
+ */
 export function line(event: string, fields: Fields = {}): string {
   const parts = Object.entries(fields)
     .filter(([, v]) => v !== undefined)
-    .map(([k, v]) => `${k}=${typeof v === "string" && /\s/.test(v) ? JSON.stringify(v) : String(v)}`);
+    .map(([k, v]) => `${k}=${String(v).replace(/\s+/g, " ")}`);
   return [event, ...parts].join(" ");
 }
 
 let plugin: Promise<typeof import("@tauri-apps/plugin-log")> | null = null;
 
+export type Sink = (level: Level, event: string, text: string) => void;
+let sink: Sink | null = null;
+
+/** Another place each line goes as well: crash reports, when the user turned them on. */
+export function setDiagSink(fn: Sink | null) {
+  sink = fn;
+}
+
 function write(level: Level, event: string, fields?: Fields) {
   const text = line(event, fields);
+  sink?.(level, event, text);
   if (!inTauri) {
     if (level !== "debug") console[level === "info" ? "log" : level](`comet: ${text}`);
     return;

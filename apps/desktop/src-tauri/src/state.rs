@@ -83,5 +83,9 @@ impl Drop for StoreGuard<'_> {
         if held > crate::diag::SLOW_LOCK {
             log::warn!("store_lock_held ms={} at={}:{}", held.as_millis(), self.at.file(), self.at.line());
         }
+        // Long enough to freeze the window: worth a crash report, if the user agreed to them.
+        if held > crate::diag::SLOW_LOCK * 4 {
+            crate::crash::hang("store_lock_held", held.as_millis(), Some(format!("{}:{}", self.at.file(), self.at.line())));
+        }
     }
 }
