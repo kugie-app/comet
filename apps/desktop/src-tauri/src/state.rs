@@ -3,8 +3,11 @@ use comet_gmail::auth::Auth;
 use comet_gmail::oauth::Endpoints;
 use comet_gmail::secrets::{Keychain, Secrets};
 use comet_store::Store;
+use std::ops::{Deref, DerefMut};
+use std::panic::Location;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
 /// Shared app state. The store is behind a std Mutex: every query is short and synchronous,
 /// and no lock is ever held across an await.
@@ -39,7 +42,46 @@ impl AppState {
         AppState { store: Mutex::new(store), auth, gmail, http, sorting: tokio::sync::Mutex::new(()) }
     }
 
-    pub fn store(&self) -> MutexGuard<'_, Store> {
-        self.store.lock().unwrap_or_else(|e| e.into_inner())
+    /// The store, locked. A lock waited on or held longer than [`crate::diag::SLOW_LOCK`] is
+    /// logged with the caller's file and line, since a long hold is what freezes the UI.
+    #[track_caller]
+    pub fn store(&self) -> StoreGuard<'_> {
+        let at = Location::caller();
+        let asked = Instant::now();
+        let guard = self.store.lock().unwrap_or_else(|e| e.into_inner());
+        let waited = asked.elapsed();
+        if waited > crate::diag::SLOW_LOCK {
+            log::warn!("store_lock_wait ms={} at={}:{}", waited.as_millis(), at.file(), at.line());
+        }
+        StoreGuard { guard, at, since: Instant::now() }
+    }
+}
+
+/// A locked store that notes where it was taken and for how long it is held.
+pub struct StoreGuard<'a> {
+    guard: MutexGuard<'a, Store>,
+    at: &'static Location<'static>,
+    since: Instant,
+}
+
+impl Deref for StoreGuard<'_> {
+    type Target = Store;
+    fn deref(&self) -> &Store {
+        &self.guard
+    }
+}
+
+impl DerefMut for StoreGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Store {
+        &mut self.guard
+    }
+}
+
+impl Drop for StoreGuard<'_> {
+    fn drop(&mut self) {
+        let held = self.since.elapsed();
+        if held > crate::diag::SLOW_LOCK {
+            log::warn!("store_lock_held ms={} at={}:{}", held.as_millis(), self.at.file(), self.at.line());
+        }
     }
 }

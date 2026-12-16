@@ -27,6 +27,7 @@ import { useAccountProgress } from "../data";
 import { useKeys } from "../keys";
 import { AiPane } from "./Ai";
 import { AiUsagePane } from "./AiUsage";
+import { DiagnosticsRow } from "./Diagnostics";
 
 export type SettingsSection = "general" | "accounts" | "ai" | "usage" | "shortcuts" | "about";
 
@@ -447,6 +448,9 @@ function AboutPane() {
         <div className="flex items-center justify-between">
           <span>Your data</span>
           <span className="text-meta text-ink-soft">Only between this Mac, Gmail and the AI provider you pick</span>
+        </div>
+        <div className="border-t border-line pt-4">
+          <DiagnosticsRow />
         </div>
         <div className="flex gap-2 border-t border-line pt-4">
           <Button variant="secondary" size="sm" onClick={() => void openUrl("https://github.com/kugie-app/comet")}>

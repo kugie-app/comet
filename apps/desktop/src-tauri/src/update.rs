@@ -25,7 +25,7 @@ pub async fn run(app: AppHandle) {
                 return;
             }
             Ok(None) => {}
-            Err(e) => eprintln!("update check failed: {e}"),
+            Err(e) => log::warn!("update_check_failed error={e}"),
         }
         tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
     }

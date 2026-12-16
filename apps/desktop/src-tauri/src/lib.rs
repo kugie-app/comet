@@ -2,6 +2,7 @@ mod accounts;
 mod ai;
 mod compose;
 mod desktop;
+mod diag;
 mod error;
 mod mail;
 mod reader;
@@ -21,11 +22,15 @@ pub use state::AppState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    diag::install_panic_hook();
     tauri::Builder::default()
+        .plugin(diag::log_plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            log::info!("launch version={}", app.package_info().version);
+            diag::watch_main_thread(app.handle().clone());
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let state = Arc::new(AppState::new(&dir.join("comet.db"))?);
@@ -121,6 +126,8 @@ pub fn run() {
             ai::ai_summary,
             ai::ai_usage,
             update::app_restart,
+            diag::diag_ping,
+            diag::diag_report,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

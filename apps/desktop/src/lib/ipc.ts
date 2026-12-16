@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
+import { timed } from "./diag";
 import type {
   Account,
   AccountStats,
@@ -78,14 +79,17 @@ type Commands = {
   ai_summary: { args: { account: string; threadId: string }; result: string | null };
   ai_usage: { args: { days: number }; result: UsageReport };
   reminders_list: { args: Record<string, never>; result: { account: string; id: string; until: number; subject: string }[] };
+  diag_ping: { args: Record<string, never>; result: null };
+  diag_report: { args: Record<string, never>; result: string };
 };
 
 export type CommandName = keyof Commands;
 export type Args<C extends CommandName> = Commands[C]["args"];
 export type Result<C extends CommandName> = Commands[C]["result"];
 
+/** Calls a Rust command. Slow, stuck and failed calls are logged (see `timed`). */
 export async function call<C extends CommandName>(cmd: C, args?: Args<C>): Promise<Result<C>> {
-  if (inTauri) return invoke<Result<C>>(cmd, args ?? {});
+  if (inTauri) return timed(cmd, () => invoke<Result<C>>(cmd, args ?? {}));
   const { fixtureCall } = await import("../fixtures/backend");
   return fixtureCall(cmd, (args ?? {}) as Args<C>);
 }
