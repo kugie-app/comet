@@ -438,3 +438,24 @@ async fn new_mail_from_people_notifies_but_a_first_sync_does_not() {
     sync.incremental_sync(ME).await.unwrap();
     assert!(events.lock().unwrap().contains(&"people-mail".to_string()));
 }
+
+#[tokio::test]
+async fn an_interrupted_reread_picks_up_where_it_stopped() {
+    let (server, sync, _) = setup().await;
+    mount_full_sync(&server).await;
+    sync.incremental_sync(ME).await.unwrap();
+    {
+        // As if an update asked for a re-read and an earlier try got through m1 only.
+        let store = sync.state.store();
+        store.set_setting(&format!("reparsed.{ME}"), "0").unwrap();
+        store.set_setting(&format!("reparse_from.{ME}"), "1:m1").unwrap();
+    }
+    server.reset().await;
+    mount_message(&server, raw_json("m2", "t2", "bima@lumen.example", "Offsite", &["INBOX", "STARRED"])).await;
+    sync.reparse_visible(ME).await;
+    let fetched: Vec<String> = server.received_requests().await.unwrap().iter().map(|r| r.url.path().to_string()).collect();
+    assert_eq!(fetched, vec!["/gmail/messages/m2"], "m1 is not read again");
+    let store = sync.state.store();
+    assert_eq!(store.setting(&format!("reparsed.{ME}")).unwrap().as_deref(), Some("1"));
+    assert_eq!(store.setting(&format!("reparse_from.{ME}")).unwrap().as_deref(), Some(""));
+}

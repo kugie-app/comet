@@ -265,7 +265,46 @@ fn threads_carry_the_address_mail_came_in_on() {
     assert_eq!(s.message("you@kugie.app", "m1").unwrap().unwrap().via.unwrap().email, "company@kugie.app");
     assert_eq!(s.inbox_addresses().unwrap(), vec![(Addr { name: "Company".into(), email: "company@kugie.app".into() }, 2)]);
     // Only mail still in view is read again after an update.
-    let mut ids = s.visible_message_ids("you@kugie.app").unwrap();
-    ids.sort();
-    assert_eq!(ids, vec!["m1", "m2"]);
+    assert_eq!(s.visible_message_ids("you@kugie.app", None).unwrap(), vec!["m1", "m2"]);
+    assert_eq!(s.visible_message_ids("you@kugie.app", Some("m1")).unwrap(), vec!["m2"]);
+}
+
+#[test]
+fn search_index_keeps_one_row_per_message() {
+    let s = store();
+    let mut m = msg("m1", "t1", "ayu@lumen.id", &["INBOX"], 1000);
+    s.upsert_message(&m).unwrap();
+    m.subject = "February invoice".into();
+    s.upsert_message(&m).unwrap();
+    s.upsert_message(&msg("m2", "t2", "ayu@lumen.id", &["INBOX"], 2000)).unwrap();
+    let rows = |s: &Store| -> i64 { s.conn().query_row("SELECT count(*) FROM messages_fts", [], |r| r.get(0)).unwrap() };
+    assert_eq!(rows(&s), 2, "re-storing a message replaces its search row");
+    assert!(s.search("february", 10).unwrap().iter().any(|h| h.message_id == "m1"));
+    s.delete_message("you@kugie.app", "m1").unwrap();
+    assert_eq!(rows(&s), 1);
+    assert!(!s.search("february", 10).unwrap().iter().any(|h| h.message_id == "m1"));
+    s.delete_account("you@kugie.app").unwrap();
+    assert_eq!(rows(&s), 0);
+    let map: i64 = s.conn().query_row("SELECT count(*) FROM messages_fts_map", [], |r| r.get(0)).unwrap();
+    assert_eq!(map, 0);
+}
+
+#[test]
+fn upgrading_maps_the_existing_search_index() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    migrations().to_version(&mut conn, 7).unwrap();
+    for id in ["m1", "m1", "m2"] {
+        conn.execute(
+            "INSERT INTO messages_fts (subject, sender, body, account_id, message_id) VALUES ('s', 'x', 'b', 'you@kugie.app', ?1)",
+            [id],
+        )
+        .unwrap();
+    }
+    migrations().to_latest(&mut conn).unwrap();
+    let rows: i64 = conn.query_row("SELECT count(*) FROM messages_fts", [], |r| r.get(0)).unwrap();
+    assert_eq!(rows, 2, "the older duplicate is dropped");
+    let m1: i64 = conn
+        .query_row("SELECT fts_rowid FROM messages_fts_map WHERE message_id = 'm1'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(m1, 2, "the newest row is kept");
 }

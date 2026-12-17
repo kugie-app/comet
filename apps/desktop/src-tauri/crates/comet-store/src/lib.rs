@@ -235,6 +235,7 @@ fn migrations() -> Migrations<'static> {
         M::up("ALTER TABLE outbox ADD COLUMN draft_json TEXT;"),
         M::up(include_str!("migration_6.sql")),
         M::up(include_str!("migration_7.sql")),
+        M::up(include_str!("migration_8.sql")),
     ])
 }
 
@@ -416,7 +417,11 @@ impl Store {
     /// Removes the account and everything cached for it. Never touches Gmail.
     pub fn delete_account(&self, id: &str) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute("DELETE FROM messages_fts WHERE account_id = ?1", [id])?;
+        tx.execute(
+            "DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE account_id = ?1)",
+            [id],
+        )?;
+        tx.execute("DELETE FROM messages_fts_map WHERE account_id = ?1", [id])?;
         tx.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(())
@@ -529,10 +534,7 @@ impl Store {
                 m.category(),
             ],
         )?;
-        tx.execute(
-            "DELETE FROM messages_fts WHERE account_id = ?1 AND message_id = ?2",
-            params![m.account_id, m.id],
-        )?;
+        Self::unindex_in(&tx, &m.account_id, &m.id)?;
         let body = match (&m.body_text, &m.body_html) {
             (Some(t), _) if !t.trim().is_empty() => t.clone(),
             (_, Some(h)) => html_to_text(h),
@@ -541,6 +543,10 @@ impl Store {
         tx.execute(
             "INSERT INTO messages_fts (subject, sender, body, account_id, message_id) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![m.subject, format!("{} {}", m.from.name, m.from.email), body, m.account_id, m.id],
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO messages_fts_map (account_id, message_id, fts_rowid) VALUES (?1, ?2, ?3)",
+            params![m.account_id, m.id, tx.last_insert_rowid()],
         )?;
         if m.has("SENT") {
             for a in m.to.iter().chain(m.cc.iter()) {
@@ -625,10 +631,7 @@ impl Store {
             .optional()?;
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM messages WHERE account_id = ?1 AND id = ?2", params![account_id, id])?;
-        tx.execute(
-            "DELETE FROM messages_fts WHERE account_id = ?1 AND message_id = ?2",
-            params![account_id, id],
-        )?;
+        Self::unindex_in(&tx, account_id, id)?;
         if let Some(t) = thread_id {
             Self::refresh_thread_in(&tx, account_id, &t)?;
         }
@@ -646,6 +649,26 @@ impl Store {
             )
             .optional()?
             .is_some())
+    }
+
+    /// Takes a message out of the search index, finding its row by rowid: the index's own
+    /// account_id and message_id columns are unindexed, so a lookup by them reads every row.
+    fn unindex_in(conn: &Connection, account_id: &str, message_id: &str) -> Result<()> {
+        let rowid: Option<i64> = conn
+            .query_row(
+                "SELECT fts_rowid FROM messages_fts_map WHERE account_id = ?1 AND message_id = ?2",
+                params![account_id, message_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(rowid) = rowid {
+            conn.execute("DELETE FROM messages_fts WHERE rowid = ?1", [rowid])?;
+            conn.execute(
+                "DELETE FROM messages_fts_map WHERE account_id = ?1 AND message_id = ?2",
+                params![account_id, message_id],
+            )?;
+        }
+        Ok(())
     }
 
     fn refresh_thread_in(conn: &Connection, account_id: &str, thread_id: &str) -> Result<()> {
@@ -810,13 +833,16 @@ impl Store {
     }
 
     /// Messages in threads the user still sees (inbox or starred), to read again once when Comet
-    /// learns to keep something new from their headers.
-    pub fn visible_message_ids(&self, account_id: &str) -> Result<Vec<String>> {
+    /// learns to keep something new from their headers. In id order, after `after` when given,
+    /// so a re-read can pick up where it stopped.
+    pub fn visible_message_ids(&self, account_id: &str, after: Option<&str>) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare(
             "SELECT m.id FROM messages m JOIN threads t ON t.account_id = m.account_id AND t.id = m.thread_id
-             WHERE m.account_id = ?1 AND (t.in_inbox = 1 OR t.starred = 1) AND m.is_draft = 0",
+             WHERE m.account_id = ?1 AND (t.in_inbox = 1 OR t.starred = 1) AND m.is_draft = 0
+               AND (?2 IS NULL OR m.id > ?2)
+             ORDER BY m.id",
         )?;
-        let rows = stmt.query_map([account_id], |r| r.get(0))?;
+        let rows = stmt.query_map(params![account_id, after], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
