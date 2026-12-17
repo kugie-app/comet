@@ -17,7 +17,7 @@ import { SearchView } from "./SearchView";
 import { StackScreen } from "./StackScreen";
 import { ComposerDialog } from "./compose/Composer";
 import { emptyDraft, mailtoDraft } from "./compose/draft";
-import { setMailtoHandler } from "../lib/open";
+import { openUrl, setMailtoHandler } from "../lib/open";
 import { ThreadScreen } from "./ThreadScreen";
 import { TitleBar } from "./TitleBar";
 import { AccountAvatar } from "./accounts/common";
@@ -205,6 +205,15 @@ export function Shell() {
       }),
     [composeAccount, compose],
   );
+  // Links in a message's HTML are opened by the Rust side (see `main_window` in lib.rs): it hands
+  // mailto: back here, and says when the browser couldn't be reached.
+  useEffect(() => {
+    const offs = [
+      listen<string>("open-mailto", (url) => void openUrl(url)),
+      listen("link-open-failed", () => toast("Couldn't open the link in your browser")),
+    ];
+    return () => offs.forEach((p) => void p.then((off) => off()));
+  }, []);
 
   const globalKeys: Record<string, () => void> = {
     z: () => void undo(),

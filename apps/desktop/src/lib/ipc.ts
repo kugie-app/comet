@@ -101,7 +101,7 @@ export async function call<C extends CommandName>(cmd: C, args?: Args<C>): Promi
   return fixtureCall(cmd, (args ?? {}) as Args<C>);
 }
 
-export type EventName = "oauth-started" | "accounts-changed" | "mail-changed" | "sync-progress" | "outbox-sent" | "outbox-failed" | "reminders-returned" | "update-ready";
+export type EventName = "oauth-started" | "accounts-changed" | "mail-changed" | "sync-progress" | "outbox-sent" | "outbox-failed" | "reminders-returned" | "update-ready" | "open-mailto" | "link-open-failed";
 
 export async function listen<T = unknown>(event: EventName, handler: (payload: T) => void): Promise<() => void> {
   if (inTauri) return tauriListen<T>(event, (e) => handler(e.payload));

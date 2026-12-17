@@ -40,6 +40,10 @@ export function HtmlBody({
     });
     // Links open in the browser (or the composer, for mailto:). Capture phase, so nothing in the
     // message can stop the click first; auxclick covers the middle button.
+    // In the app this never runs: WebKit runs no listener on a document sandboxed without
+    // `allow-scripts`. There, a link click (every link has target=_blank) becomes a new-window
+    // request, which `main_window` in src-tauri/src/lib.rs routes. This covers the browser build.
+    // For the same reason the keydown forwarding above does nothing in the app.
     const onLink = (e: MouseEvent) => {
       if (e.type === "auxclick" && e.button !== 1) return;
       const target = e.target as Node | null;
