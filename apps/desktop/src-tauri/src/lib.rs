@@ -51,6 +51,7 @@ pub fn run() {
                 let _ = handle.emit(event, payload);
             });
             desktop_badge(app.handle(), &state);
+            main_window(app)?;
             // Closing the window hides it; sync and send-later keep running until ⌘Q.
             if let Some(window) = app.get_webview_window("main") {
                 let w = window.clone();
@@ -152,6 +153,39 @@ pub fn run() {
             #[cfg(not(target_os = "macos"))]
             let _ = (app, event);
         });
+}
+
+/// Builds the main window (`create: false` in tauri.conf.json) so it can route links.
+///
+/// A message's HTML sits in an iframe sandboxed without `allow-scripts`. WebKit runs no event
+/// listener on such a document, not even Comet's own, so the reader's click handler never sees a
+/// link click. What does happen: every link there has `target="_blank"`, so WebKit asks for a new
+/// window, and that request lands here. Web links go to the default browser, `mailto:` to the
+/// composer, and no window is ever opened inside Comet.
+fn main_window(app: &tauri::App) -> tauri::Result<()> {
+    let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else {
+        return Ok(());
+    };
+    let handle = app.handle().clone();
+    tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+        .on_new_window(move |url, _| {
+            match url.scheme() {
+                "http" | "https" => {
+                    use tauri_plugin_opener::OpenerExt;
+                    if let Err(e) = handle.opener().open_url(url.as_str(), None::<&str>) {
+                        log::warn!("link_open_failed error={e}");
+                        let _ = handle.emit("link-open-failed", ());
+                    }
+                }
+                "mailto" => {
+                    let _ = handle.emit("open-mailto", url.as_str());
+                }
+                other => log::info!("link_not_opened scheme={other}"),
+            }
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .build()?;
+    Ok(())
 }
 
 /// Keeps the crash reporter alive for the life of the app.
