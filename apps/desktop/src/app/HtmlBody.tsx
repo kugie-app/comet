@@ -22,7 +22,37 @@ export function HtmlBody({
   const [showQuote, setShowQuote] = useState(false);
   const prepared = useMemo(() => prepareHtml(html, { remoteImages, inline, showQuote }), [html, remoteImages, inline, showQuote]);
   const ref = useRef<HTMLIFrameElement>(null);
+  const sink = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(24);
+
+  // Keys pressed after clicking into the message must still reach Comet's shortcuts. A key goes to
+  // the focused frame, and WebKit runs no listener inside this one (no `allow-scripts`), so the
+  // frame must not keep focus: when it takes it, focus moves to the wrapper around it. The
+  // selection made in the frame stays, and ⌘C copies it from here.
+  useEffect(() => {
+    // The window blurs when focus moves into a child frame.
+    const onBlur = () =>
+      setTimeout(() => {
+        if (ref.current && document.activeElement === ref.current) sink.current?.focus({ preventScroll: true });
+      });
+    const onCopy = (e: ClipboardEvent) => {
+      if (document.activeElement !== sink.current || !e.clipboardData) return;
+      const doc = ref.current?.contentDocument;
+      const sel = ref.current?.contentWindow?.getSelection();
+      if (!doc || !sel || sel.isCollapsed) return;
+      const box = doc.createElement("div");
+      for (let i = 0; i < sel.rangeCount; i++) box.appendChild(sel.getRangeAt(i).cloneContents());
+      e.clipboardData.setData("text/plain", sel.toString());
+      e.clipboardData.setData("text/html", box.innerHTML);
+      e.preventDefault();
+    };
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("copy", onCopy);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("copy", onCopy);
+    };
+  }, []);
 
   useEffect(() => onBlocked?.(prepared.blocked), [prepared.blocked, onBlocked]);
 
@@ -32,18 +62,11 @@ export function HtmlBody({
     const measure = () => setHeight(Math.ceil(doc.documentElement.scrollHeight));
     measure();
     new ResizeObserver(measure).observe(doc.body);
-    // Keys pressed after clicking into the message still reach Comet's shortcuts.
-    doc.addEventListener("keydown", (e) => {
-      const copy = new KeyboardEvent("keydown", e);
-      window.dispatchEvent(copy);
-      if (copy.defaultPrevented) e.preventDefault();
-    });
     // Links open in the browser (or the composer, for mailto:). Capture phase, so nothing in the
     // message can stop the click first; auxclick covers the middle button.
     // In the app this never runs: WebKit runs no listener on a document sandboxed without
     // `allow-scripts`. There, a link click (every link has target=_blank) becomes a new-window
     // request, which `main_window` in src-tauri/src/lib.rs routes. This covers the browser build.
-    // For the same reason the keydown forwarding above does nothing in the app.
     const onLink = (e: MouseEvent) => {
       if (e.type === "auxclick" && e.button !== 1) return;
       const target = e.target as Node | null;
@@ -60,7 +83,7 @@ export function HtmlBody({
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <div ref={sink} tabIndex={-1} className="flex flex-col gap-2 outline-none">
       <iframe
         ref={ref}
         title="Message"
