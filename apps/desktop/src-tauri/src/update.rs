@@ -41,7 +41,50 @@ async fn install_newer(app: &AppHandle) -> Result<Option<String>, String> {
 }
 
 /// Relaunches Comet into the version that was just installed.
+///
+/// On macOS, Tauri's own restart runs `open -n` while this process is still alive. `-n` forces a
+/// second instance, so the Dock shows a second Comet tile next to the pinned one, and the pinned
+/// one goes dark when this process quits. Instead, a detached shell waits for this process to be
+/// gone and then opens the bundle the normal way: one instance, in the Dock tile it always uses,
+/// brought to the front.
 #[tauri::command]
 pub fn app_restart(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    match relaunch_when_gone() {
+        Ok(()) => {
+            log::info!("restart");
+            app.exit(0);
+            return;
+        }
+        Err(e) => log::warn!("restart_helper_failed error={e}"),
+    }
     app.restart();
+}
+
+/// Starts a shell, outside this process's group, that opens Comet once this process has exited.
+/// It gives up waiting after 20 seconds and opens anyway, which then just brings this one forward.
+#[cfg(target_os = "macos")]
+fn relaunch_when_gone() -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // …/Comet.app/Contents/MacOS/comet → …/Comet.app
+    let bundle = exe
+        .ancestors()
+        .nth(3)
+        .filter(|b| b.extension().is_some_and(|x| x == "app"))
+        .ok_or_else(|| format!("not in an app bundle: {}", exe.display()))?;
+    Command::new("/bin/sh")
+        .arg("-c")
+        .arg(r#"i=0; while /bin/kill -0 "$0" 2>/dev/null && [ $i -lt 200 ]; do /bin/sleep 0.1; i=$((i+1)); done; exec /usr/bin/open "$1""#)
+        .arg(std::process::id().to_string())
+        .arg(bundle)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
