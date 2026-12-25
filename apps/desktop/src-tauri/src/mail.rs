@@ -87,8 +87,9 @@ pub async fn sync_now(sync: State<'_, Arc<Syncer>>, wait: Option<bool>) -> CmdRe
     let sync = sync.inner().clone();
     if wait.unwrap_or(false) {
         // The sync button spins until the mail is in; AI sorting carries on in the background.
-        sync.sync_accounts().await;
-        tauri::async_runtime::spawn(async move { crate::ai::after_sync(&sync).await });
+        if sync.sync_accounts().await {
+            tauri::async_runtime::spawn(async move { crate::ai::after_sync(&sync).await });
+        }
     } else {
         tauri::async_runtime::spawn(async move { sync.sync_all().await });
     }

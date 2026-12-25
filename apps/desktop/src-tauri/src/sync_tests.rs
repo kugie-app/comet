@@ -459,3 +459,26 @@ async fn an_interrupted_reread_picks_up_where_it_stopped() {
     assert_eq!(store.setting(&format!("reparsed.{ME}")).unwrap().as_deref(), Some("1"));
     assert_eq!(store.setting(&format!("reparse_from.{ME}")).unwrap().as_deref(), Some(""));
 }
+
+#[tokio::test]
+async fn requests_during_a_sync_join_it() {
+    let (server, sync, _) = setup().await;
+    sync.state.store().set_history_id(ME, "100").unwrap();
+    Mock::given(path("/gmail/history"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(std::time::Duration::from_millis(300))
+                .set_body_json(json!({"historyId": "100"})),
+        )
+        .mount(&server)
+        .await;
+    async fn passes(server: &MockServer) -> usize {
+        server.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/gmail/history").count()
+    }
+    let (a, b, c) = tokio::join!(sync.sync_accounts(), sync.sync_accounts(), sync.sync_accounts());
+    assert_eq!([a, b, c].iter().filter(|ran| **ran).count(), 1, "one call syncs, the others wait for it");
+    assert_eq!(passes(&server).await, 1);
+    // Once it's over, the next request syncs again.
+    assert!(sync.sync_accounts().await);
+    assert_eq!(passes(&server).await, 2);
+}

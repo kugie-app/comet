@@ -30,11 +30,14 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            let launched = std::time::Instant::now();
             log::info!("launch version={}", app.package_info().version);
-            diag::watch_main_thread(app.handle().clone());
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            let opening = std::time::Instant::now();
             let state = Arc::new(AppState::new(&dir.join("comet.db"))?);
+            // Includes upgrading the database after an update.
+            log::info!("store_opened ms={}", opening.elapsed().as_millis());
             // Crash reports start only if the user said yes; a change applies from the next launch.
             let consent = state.store().setting(crash::CONSENT_KEY).ok().flatten();
             if let Some(guard) = crash::init(consent.as_deref(), &app.package_info().version.to_string()) {
@@ -80,6 +83,7 @@ pub fn run() {
                     tokio::time::sleep(Duration::from_secs(60)).await;
                 }
             });
+            log::info!("launch_ready ms={}", launched.elapsed().as_millis());
             Ok(())
         })
         // Every command that touches the store is `async` or `#[tauri::command(async)]`: Tauri runs a
@@ -142,6 +146,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
+            // Setup is done by now.
+            if let tauri::RunEvent::Ready = event {
+                diag::watch_main_thread(app.clone());
+            }
             // Clicking the Dock icon brings the hidden window back.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
@@ -150,8 +158,6 @@ pub fn run() {
                     let _ = w.set_focus();
                 }
             }
-            #[cfg(not(target_os = "macos"))]
-            let _ = (app, event);
         });
 }
 

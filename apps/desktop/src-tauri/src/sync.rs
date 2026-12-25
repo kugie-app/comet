@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{Mutex, Semaphore, watch};
 
 use crate::state::AppState;
 
@@ -96,11 +96,14 @@ pub struct Syncer {
     locks: SyncLocks,
     /// One replay of queued actions at a time per account, so no action reaches Gmail twice.
     replays: SyncLocks,
+    /// The pass over every account now running, if any. Its sender drops when the pass ends,
+    /// which is what requests that joined it wait for.
+    pass: std::sync::Mutex<Option<watch::Receiver<()>>>,
 }
 
 impl Syncer {
     pub fn new(state: Arc<AppState>, emit: Emit) -> Self {
-        Syncer { state, emit, locks: SyncLocks::default(), replays: SyncLocks::default() }
+        Syncer { state, emit, locks: SyncLocks::default(), replays: SyncLocks::default(), pass: Default::default() }
     }
 
     fn changed(&self) {
@@ -369,16 +372,36 @@ impl Syncer {
     }
 
     pub async fn sync_all(&self) {
-        self.sync_accounts().await;
-        crate::ai::after_sync(self).await;
+        if self.sync_accounts().await {
+            crate::ai::after_sync(self).await;
+        }
     }
 
-    /// Syncs every account in turn, without the AI sorting that follows.
-    pub async fn sync_accounts(&self) {
+    /// Syncs every account in turn, without the AI sorting that follows. When a pass is already
+    /// running (the timer, window focus and the sync button all ask), waits for that one instead
+    /// of queueing another behind it. Returns whether this call did the syncing.
+    pub async fn sync_accounts(&self) -> bool {
+        let (running, _done) = {
+            let mut pass = self.pass.lock().unwrap_or_else(|e| e.into_inner());
+            // An error means the sender is gone: that pass has ended.
+            match pass.as_ref().filter(|p| p.has_changed().is_ok()) {
+                Some(p) => (Some(p.clone()), None),
+                None => {
+                    let (tx, rx) = watch::channel(());
+                    *pass = Some(rx);
+                    (None, Some(tx))
+                }
+            }
+        };
+        if let Some(mut running) = running {
+            let _ = running.changed().await;
+            return false;
+        }
         let accounts: Vec<Account> = self.state.store().accounts().unwrap_or_default();
         for a in accounts {
             self.sync_account(&a.id).await;
         }
+        true
     }
 
     /// Applies an action to the cache now and queues it for Gmail. Returns as soon as the cache

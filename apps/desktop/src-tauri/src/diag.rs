@@ -27,6 +27,16 @@ static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"\n]*"|`[^`\n
 static PHONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\+\d[\d\s\-]{7,}\d").unwrap());
 static DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d{6,}\b").unwrap());
 
+/// CPU time this thread has used so far.
+pub fn thread_cpu() -> Duration {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `t` is a valid timespec for the call to fill in.
+    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) } != 0 {
+        return Duration::ZERO;
+    }
+    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
+}
+
 /// Masks what could identify a person or carry their data. The same rule runs on the log file
 /// and on crash reports (and in `src/lib/scrub.ts` for the UI):
 /// - email addresses become `<email>`;
@@ -75,12 +85,14 @@ pub fn log_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .level_for(tauri_plugin_log::WEBVIEW_TARGET, ours)
         .format(|out, message, record| {
             let target = if record.target().starts_with(tauri_plugin_log::WEBVIEW_TARGET) { "ui" } else { "core" };
+            let text = scrub(&message.to_string());
+            crate::crash::note(record.level(), target, &text);
             out.finish(format_args!(
                 "{} {:<5} {} {}",
                 chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
                 record.level(),
                 target,
-                scrub(&message.to_string())
+                text
             ))
         })
         .build()
@@ -107,6 +119,8 @@ pub fn install_panic_hook() {
 
 /// Watches the main thread from a plain OS thread: every couple of seconds it asks the main
 /// thread to run a no-op, and logs how long the window was frozen when it misses the deadline.
+/// Start it once the app is ready: setup runs on the main thread, and an upgrade of the local
+/// database there is a slow launch, not a freeze.
 pub fn watch_main_thread<R: Runtime>(app: AppHandle<R>) {
     std::thread::Builder::new()
         .name("comet-watchdog".into())
@@ -128,7 +142,7 @@ pub fn watch_main_thread<R: Runtime>(app: AppHandle<R>) {
                 let back = rx.recv().is_ok();
                 let ms = asked.elapsed().as_millis();
                 log::warn!("main_thread_hang ms={ms} recovered={back}");
-                crate::crash::hang("main_thread_hang", ms, None);
+                crate::crash::hang("main_thread_hang", ms, &[]);
             }
         })
         .expect("watchdog thread");

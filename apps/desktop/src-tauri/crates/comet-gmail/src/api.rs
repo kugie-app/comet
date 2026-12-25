@@ -5,7 +5,8 @@ use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -19,6 +20,7 @@ pub struct Gmail {
     pub base: String,
     pub auth: Arc<Auth>,
     pace: Arc<Pace>,
+    pauses: Arc<Pauses>,
 }
 
 /// Gmail allows 15,000 quota units per user per minute, and a message fetch costs 5. One request
@@ -47,6 +49,32 @@ impl Pace {
             at
         };
         tokio::time::sleep_until(at).await;
+    }
+}
+
+/// Accounts Gmail told to slow down, and until when. The quota is per account, so when one request
+/// runs into it the account's others wait too, instead of each spending what little refills.
+#[derive(Default)]
+struct Pauses(Mutex<HashMap<String, Instant>>);
+
+impl Pauses {
+    fn until(&self, account: &str) -> Option<Instant> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).get(account).copied().filter(|t| *t > Instant::now())
+    }
+
+    /// Pauses an account for `wait`. Never shortens a longer pause.
+    fn pause(&self, account: &str, wait: Duration) {
+        let until = Instant::now() + wait;
+        let mut pauses = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let at = pauses.entry(account.to_string()).or_insert(until);
+        *at = (*at).max(until);
+    }
+
+    /// Waits until the account isn't paused, including pauses that start or grow meanwhile.
+    async fn wait(&self, account: &str) {
+        while let Some(until) = self.until(account) {
+            tokio::time::sleep_until(until).await;
+        }
     }
 }
 
@@ -160,12 +188,12 @@ pub fn encode_raw(raw: &[u8]) -> String {
 
 impl Gmail {
     pub fn new(auth: Arc<Auth>) -> Self {
-        Gmail { base: GMAIL_BASE.into(), auth, pace: Arc::new(Pace::new(REQUEST_GAP)) }
+        Gmail { base: GMAIL_BASE.into(), auth, pace: Arc::new(Pace::new(REQUEST_GAP)), pauses: Default::default() }
     }
 
     /// For tests against a fake Gmail: no pacing.
     pub fn with_base(auth: Arc<Auth>, base: impl Into<String>) -> Self {
-        Gmail { base: base.into(), auth, pace: Arc::new(Pace::new(Duration::ZERO)) }
+        Gmail { base: base.into(), auth, pace: Arc::new(Pace::new(Duration::ZERO)), pauses: Default::default() }
     }
 
     async fn call<T: DeserializeOwned>(
@@ -180,6 +208,7 @@ impl Gmail {
         let mut attempt = 0;
         loop {
             attempt += 1;
+            self.pauses.wait(account).await;
             let token = self.auth.access_token(account).await?;
             self.pace.wait().await;
             let mut req = self.auth.http.request(method.clone(), &url).bearer_auth(&token).query(query);
@@ -213,7 +242,7 @@ impl Gmail {
             if rate_limited(status, &body) {
                 // A per-minute quota: waits of 2, 4, 8, 16 and 32 s span the minute it refills in.
                 if attempt < 6 {
-                    tokio::time::sleep(rate_limit_wait(retry_after.as_deref(), attempt as u32)).await;
+                    self.pauses.pause(account, rate_limit_wait(retry_after.as_deref(), attempt as u32));
                     continue;
                 }
                 return Err(Error::RateLimited);

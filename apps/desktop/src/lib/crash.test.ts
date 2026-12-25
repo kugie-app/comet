@@ -44,4 +44,10 @@ describe("isReportableHang", () => {
     expect(isReportableHang("ipc_pending", "ipc_pending cmd=threads_act ms=15000")).toBe(true);
     expect(isReportableHang("ipc_slow", "ipc_slow cmd=x ms=9000")).toBe(false);
   });
+
+  it("leaves out calls that wait on Gmail or on signing in", () => {
+    expect(isReportableHang("ipc_pending", "ipc_pending cmd=sync_now ms=15000")).toBe(false);
+    expect(isReportableHang("ipc_pending", "ipc_pending cmd=account_connect ms=15000")).toBe(false);
+    expect(isReportableHang("ipc_pending", "ipc_pending cmd=threads_list ms=15000")).toBe(true);
+  });
 });
