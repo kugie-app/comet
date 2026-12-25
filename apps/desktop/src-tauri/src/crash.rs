@@ -6,7 +6,7 @@
 //! version and Mac model, and Comet's own diagnostics lines (already scrubbed). Never mail,
 //! names, addresses, links, IP addresses or the computer's name.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -41,11 +41,43 @@ fn options(version: &str) -> sentry::ClientOptions {
     options.environment = Some(if cfg!(debug_assertions) { "development" } else { "production" }.into());
     options.send_default_pii = false;
     options.server_name = None;
-    options.max_breadcrumbs = 50;
+    options.max_breadcrumbs = NOTES;
     options.attach_stacktrace = true;
-    options.before_send = Some(std::sync::Arc::new(|e| Some(scrub_event(e))));
+    options.before_send = Some(std::sync::Arc::new(|e| Some(scrub_event(with_notes(e)))));
     options.before_breadcrumb = Some(std::sync::Arc::new(|b| Some(scrub_breadcrumb(b))));
     options
+}
+
+/// How many diagnostics lines a report carries.
+const NOTES: usize = 50;
+
+/// The latest diagnostics lines. Sentry keeps breadcrumbs per thread, but a freeze is reported
+/// from another thread than the ones that logged what led to it, so they are kept here instead.
+static RECENT: LazyLock<Mutex<VecDeque<Breadcrumb>>> = LazyLock::new(Default::default);
+
+/// Remembers a line written to the diagnostics log, for the next report. It stays in memory:
+/// nothing is sent unless reporting is on.
+pub fn note(level: log::Level, target: &str, text: &str) {
+    let level = match level {
+        log::Level::Error => sentry::Level::Error,
+        log::Level::Warn => sentry::Level::Warning,
+        log::Level::Info => sentry::Level::Info,
+        _ => return,
+    };
+    let line = Breadcrumb { category: Some(target.into()), level, message: Some(text.into()), ..Default::default() };
+    let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+    if recent.len() == NOTES {
+        recent.pop_front();
+    }
+    recent.push_back(line);
+}
+
+/// Adds the latest diagnostics lines to a report. Never waits: it also runs during a panic.
+fn with_notes(mut e: Event<'static>) -> Event<'static> {
+    if let Ok(recent) = RECENT.try_lock() {
+        e.breadcrumbs.values.extend(recent.iter().cloned());
+    }
+    e
 }
 
 /// Removes what could point at a person or a Mac, and scrubs every text field.
@@ -103,8 +135,8 @@ fn scrub_breadcrumb(mut b: Breadcrumb) -> Breadcrumb {
 static LAST: LazyLock<Mutex<HashMap<&'static str, Instant>>> = LazyLock::new(Default::default);
 
 /// Reports a moment Comet stopped responding, as a warning grouped by its kind. A no-op
-/// unless reporting is on.
-pub fn hang(kind: &'static str, ms: u128, at: Option<String>) {
+/// unless reporting is on. `tags` say more about it, such as where in the code it was.
+pub fn hang(kind: &'static str, ms: u128, tags: &[(&str, String)]) {
     if sentry::Hub::current().client().is_none() {
         return;
     }
@@ -120,8 +152,8 @@ pub fn hang(kind: &'static str, ms: u128, at: Option<String>) {
             scope.set_fingerprint(Some(&["hang", kind]));
             scope.set_tag("hang", kind);
             scope.set_tag("ms", ms.to_string());
-            if let Some(at) = &at {
-                scope.set_tag("at", at);
+            for (key, value) in tags {
+                scope.set_tag(key, value);
             }
         },
         || sentry::capture_message(&format!("{kind} ({ms} ms)"), sentry::Level::Warning),
@@ -219,16 +251,21 @@ mod tests {
                 sentry::add_breadcrumb(Breadcrumb { message: Some("ipc_slow for ayu@kugie.app".into()), ..Default::default() });
                 let err = std::io::Error::other("send to rani@kugie.app failed: \"Subject: Payroll Q4\" at https://mail.google.com/x?y=1");
                 sentry::capture_error(&err);
-                hang("main_thread_hang", 2400, Some("src/sync.rs:12".into()));
+                // Logged on another thread, as what leads up to a freeze usually is.
+                std::thread::spawn(|| note(log::Level::Warn, "core", "sync_failed for bima@kugie.app")).join().unwrap();
+                hang("main_thread_hang", 2400, &[("at", "src/sync.rs:12".into())]);
             },
             options("0.1.2"),
         );
         let json = serde_json::to_string(&events).unwrap();
-        for leak in ["ayu@", "rani@", "Payroll", "?y=1", "/x"] {
+        for leak in ["ayu@", "rani@", "bima@", "Payroll", "?y=1", "/x"] {
             assert!(!json.contains(leak), "{leak} leaked: {json}");
         }
         assert!(json.contains("<email>"), "{json}");
         assert!(json.contains("main_thread_hang"), "hang reported: {json}");
+        let hang = events.iter().find(|e| e.tags.contains_key("hang")).unwrap();
+        assert_eq!(hang.tags["at"], "src/sync.rs:12");
+        assert!(hang.breadcrumbs.values.iter().any(|b| b.message.as_deref() == Some("sync_failed for <email>")), "{json}");
         assert!(events.iter().all(|e| e.server_name.is_none() && e.user.is_none()));
     }
 

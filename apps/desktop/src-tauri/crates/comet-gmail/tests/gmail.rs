@@ -148,6 +148,43 @@ async fn waits_out_gmails_per_minute_quota() {
 }
 
 #[tokio::test]
+async fn one_quota_error_pauses_the_accounts_other_requests() {
+    let (server, auth, gmail) = setup().await;
+    for account in ["you@kugie.app", "other@kugie.app"] {
+        auth.store_refresh_token(account, "rt").unwrap();
+    }
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"access_token": "at", "expires_in": 3599})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/profile"))
+        .respond_with(quota_exceeded().insert_header("retry-after", "1"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/gmail/profile"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"emailAddress": "you@kugie.app", "historyId": "42"})))
+        .mount(&server)
+        .await;
+    let start = tokio::time::Instant::now();
+    let limited = tokio::spawn({
+        let gmail = gmail.clone();
+        async move { gmail.profile("you@kugie.app").await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    gmail.profile("other@kugie.app").await.unwrap();
+    assert!(start.elapsed() < Duration::from_millis(900), "another account has its own quota");
+    gmail.profile("you@kugie.app").await.unwrap();
+    assert!(start.elapsed() >= Duration::from_secs(1), "the same account waits out the pause");
+    limited.await.unwrap().unwrap();
+    let asked = server.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/gmail/profile").count();
+    assert_eq!(asked, 4, "no request was spent during the pause");
+}
+
+#[tokio::test]
 async fn a_quota_that_stays_spent_is_a_transient_rate_limit() {
     let (server, auth, gmail) = setup().await;
     auth.store_refresh_token("you@kugie.app", "rt").unwrap();

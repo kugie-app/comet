@@ -25,11 +25,17 @@ const REPORT_FROM_MS: Record<string, number> = { ui_thread_stall: 3_000 };
 /** Whether a diagnostics line is a freeze worth a report (rate limits aside). */
 export function isReportableHang(event: string, text: string): boolean {
   if (!HANGS.has(event)) return false;
+  if (event === "ipc_pending" && LONG_WAITS.has(/\bcmd=(\w+)/.exec(text)?.[1] ?? "")) return false;
   const min = REPORT_FROM_MS[event];
   if (min === undefined) return true;
   const ms = Number(/\bms=(\d+)/.exec(text)?.[1] ?? 0);
   return ms >= min;
 }
+/**
+ * Calls that wait on Gmail or on the person signing in, for minutes if need be. Slow ones are
+ * logged, but they say nothing about Comet being stuck.
+ */
+const LONG_WAITS = new Set(["sync_now", "account_connect"]);
 const lastHang = new Map<string, number>();
 
 /** Removes what could point at a person, and scrubs every text field. */

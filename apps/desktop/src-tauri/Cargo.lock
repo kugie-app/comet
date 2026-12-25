@@ -644,6 +644,7 @@ dependencies = [
  "comet-ai",
  "comet-gmail",
  "comet-store",
+ "libc",
  "log",
  "regex",
  "reqwest",
